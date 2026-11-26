@@ -1,0 +1,7 @@
+config.json
+data/
+textbooks/*
+!textbooks/README.txt
+__pycache__/
+*.part
+*.tmp

@@ -147,3 +147,26 @@ details.card[open] summary { margin-bottom: .8rem; }
 .code-big { font: 700 1.3rem ui-monospace, monospace; letter-spacing: .15em; padding: .1rem .6rem; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
 label.btn { display: inline-flex; flex-direction: row; align-items: center; font-size: 1rem; }
 @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } .nav button span { font-size: .65rem; } }
+
+/* ---------- Sana AI additions ---------- */
+ul.plain { margin: 0; padding-left: 1.1rem; } ul.plain li { margin: .25rem 0; }
+.tag.review { background: var(--warn-soft); color: var(--warn); }
+.hintbox { margin-top: .8rem; padding: .7rem .9rem; border-radius: 10px; background: var(--warn-soft); color: var(--text); border: 1px solid var(--line); }
+.hintbox .btn { margin-top: .5rem; display: block; }
+.narrow-wide { max-width: 860px; margin: 1.5rem auto; }
+.tablewrap { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.tbl th, .tbl td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tbl th { color: var(--muted); font-weight: 600; font-size: .8rem; }
+.nowrap { white-space: nowrap; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+.mini { display: flex; align-items: center; gap: .3rem; min-width: 110px; } .mini .bar { flex: 1; margin: 0; height: 6px; }
+.dots { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .6rem; }
+.qdot { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: .8rem; cursor: pointer; }
+.qdot.done { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.qdot.cur { outline: 2px solid var(--accent); }
+.optrow { display: flex; flex-direction: row; gap: .6rem; align-items: center; font-weight: 500; cursor: pointer; }
+.okrow td { background: color-mix(in srgb, var(--ok-soft) 50%, transparent); } .badrow td { background: color-mix(in srgb, var(--bad-soft) 50%, transparent); }
+.hit { padding: .5rem 0; border-bottom: 1px solid var(--line); } .hit:last-child { border: 0; }
+.line { fill: none; stroke: var(--accent); stroke-width: 2.5; } circle.pt { fill: var(--accent); }
+.nav button { white-space: nowrap; }

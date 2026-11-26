@@ -1,6 +1,7 @@
 {
-  "name": "PISA Math Trainer",
-  "short_name": "PISA Math",
+  "name": "Sana AI",
+  "short_name": "Sana AI",
+  "description": "Local PISA-style maths trainer with an AI tutor",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f6fb",

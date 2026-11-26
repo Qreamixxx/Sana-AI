@@ -1,0 +1,77 @@
+import { api, ApiError } from './api.js';
+import { t, LANGS, getLang, setLang } from './i18n.js';
+import { $, $$, esc, main, pct, band, CATS, CAT_ICON, goto } from './ui.js';
+
+export async function renderHome(app) {
+  main().innerHTML = `<p class="muted center">${t('loading')}</p>`;
+  const [prog, st] = await Promise.all([api('progress'), fetch('/api/state').then((r) => r.json())]);
+  const me = app.me;
+  const total = prog.by_category.reduce((s, c) => s + c.n, 0), ok = prog.by_category.reduce((s, c) => s + (c.ok || 0), 0);
+  const thetas = CATS.map((c) => prog.skill[c]?.theta ?? 0);
+  const used = CATS.some((c) => (prog.skill[c]?.n ?? 0) > 0);
+  const avg = thetas.reduce((a, b) => a + b, 0) / thetas.length;
+  const cat = (c) => prog.by_category.find((x) => x.category === c);
+  main().innerHTML = `
+    <section class="hero card">
+      <div>
+        <h1>${t('hi', { name: esc(me.name) })}</h1>
+        <p class="muted">${total ? `${t('correctOf', { a: ok, b: total })} · ${t('streakDays', { n: streak(prog.days) })}` : ''}</p>
+        <div class="row">
+          <button class="btn primary big" data-go="practice">${t('adaptive')}</button>
+          ${prog.due_reviews ? `<button class="btn big" data-go="practice">${t('reviewDue', { n: prog.due_reviews })}</button>` : ''}
+          <button class="btn big" data-go="exam">📝 ${t('exam')}</button>
+        </div>
+      </div>
+      ${used ? `<div class="level-badge" title="${esc(t('levelNote'))}"><span class="small muted">${t('estLevel')}</span><strong>${band(avg)}</strong><span class="small muted">${t('of6')}</span></div>` : ''}
+    </section>
+    <h2 class="section-title">${t('areas')}</h2>
+    <section class="grid">${CATS.map((c) => {
+      const sk = prog.skill[c] || { theta: 0, n: 0 }, k = cat(c);
+      return `<button class="card cat" data-cat="${c}">
+        <div class="cat-head"><span class="cat-icon">${CAT_ICON[c]}</span>${sk.n ? `<span class="lvl">${band(sk.theta)}/6</span>` : ''}</div>
+        <h3>${t(c)}</h3><p class="muted small">${t(c + 'B')}</p>
+        <div class="bar"><i style="width:${sk.n ? pct(sk.theta) : 0}%"></i></div>
+        <p class="small muted">${k ? t('correctOf', { a: k.ok || 0, b: k.n }) : t('notStarted')}</p></button>`;
+    }).join('')}</section>
+    ${prog.misconceptions.length ? `<h2 class="section-title">${t('weakSpots')}</h2><section class="card"><ul class="plain">${prog.misconceptions.map((m) => `<li>${esc(m.text)} <span class="muted small">×${m.n}</span></li>`).join('')}</ul></section>` : ''}
+    ${prog.exams.length ? `<h2 class="section-title">${t('pastExams')}</h2><section class="card"><ul class="plain">${prog.exams.map((e) => `<li>${new Date(e.finished * 1000).toLocaleDateString()} — ${t('resultLevel')}: <b>${band(e.theta)}</b>/6 · ${t('score')}: ${Math.round(e.score * 100)}%</li>`).join('')}</ul></section>` : ''}`;
+  $$('[data-go]').forEach((b) => (b.onclick = () => { app.focus = null; location.hash = '#/' + b.dataset.go; }));
+  $$('[data-cat]').forEach((b) => (b.onclick = () => { app.focus = b.dataset.cat; location.hash = '#/practice'; }));
+}
+
+function streak(days) {
+  let n = 0;
+  const d = new Date();
+  const key = (x) => x.toLocaleDateString('sv');   // yyyy-mm-dd, local
+  const set = new Set(days);
+  if (!set.has(key(d))) d.setDate(d.getDate() - 1);
+  while (set.has(key(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+
+export function renderMe(app) {
+  const me = app.me;
+  main().innerHTML = `
+    <section class="card narrow stack">
+      <h2>${esc(me.name)}</h2>
+      <p class="muted">${me.class ? `${t('myClass')}: <b>${esc(me.class.name)}</b>` : t('noClass')}</p>
+      <label>${t('language')}<select id="lang">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === getLang() ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <hr/>
+      <h3>${t('setPin')}</h3>
+      <form id="pf" class="stack">
+        ${me.has_pin ? `<label>${t('currentPin')}<input id="old" type="password" inputmode="numeric" maxlength="8"/></label>` : ''}
+        <label>${t('newPin')}<input id="new" type="password" inputmode="numeric" maxlength="8" pattern="\\d{4,8}"/></label>
+        <p id="pmsg" class="small"></p>
+        <div class="row"><button class="btn primary">${t('save')}</button>${me.has_pin ? `<button type="button" class="btn danger" id="rm">${t('removePin')}</button>` : ''}</div>
+      </form>
+      <hr/><button class="btn" id="out">${t('logout')}</button>
+    </section>`;
+  $('#lang').onchange = async (e) => { setLang(e.target.value); await api('student/lang', { lang: e.target.value }); await app.refresh(); renderMe(app); };
+  const save = async (pin) => {
+    try { await api('student/pin', { pin, old: $('#old')?.value }); await app.refresh(); renderMe(app); $('#pmsg').textContent = t('saved'); }
+    catch (e) { $('#pmsg').textContent = e.message; $('#pmsg').className = 'small err-text'; }
+  };
+  $('#pf').onsubmit = (e) => { e.preventDefault(); save($('#new').value); };
+  if ($('#rm')) $('#rm').onclick = () => save('');
+  $('#out').onclick = async () => { await api('logout', {}); await app.refresh(); goto('#/'); };
+}

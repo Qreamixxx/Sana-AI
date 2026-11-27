@@ -220,15 +220,17 @@ def true_statement(level, L, R):
 def interpret(level, L, R):
     title = tx(L, "What does it mean?", "Что это значит?", "Бұл нені білдіреді?")
     if level == 1:
-        old, p = R.choice([40, 50, 80, 200]), R.choice([10, 20, 25, 50])
+        old, p = R.choice([4000, 5000, 8000, 12000]), R.choice([10, 20, 25, 50])
         new = old * (100 + p) // 100
         fa = lambda x: fmt(x, L, 2)
-        ctx = tx(L, f"A shop raised the price of a bag from {old} to {new} zeds. This is a {p}% increase.", f"Магазин поднял цену сумки с {old} до {new} зедов. Это рост на {p}%.", f"Дүкен сөмке бағасын {old} зедтен {new} зедке көтерді. Бұл {p}%-ға өсу.")
+        fm = lambda x: fmt(x, L, 0)
+        ctx = tx(L, f"A shop raised the price of a bag from {fm(old)} to {fm(new)} tenge. This is a {p}% increase.", f"Магазин поднял цену сумки с {fm(old)} до {fm(new)} тенге. Это рост на {p}%.",
+                 f"Дүкен сөмке бағасын {fm(old)} теңгеден {fm(new)} теңгеге көтерді. Бұл {p}%-ға өсу.")
         opts = [tx(L, f"The new price is {fa(1 + p / 100)} times the old price.", f"Новая цена в {fa(1 + p / 100)} раза больше старой.", f"Жаңа баға ескі бағадан {fa(1 + p / 100)} есе артық."),
                 tx(L, f"The new price is {p}% of the old price.", f"Новая цена составляет {p}% от старой.", f"Жаңа баға ескі бағаның {p}%-ы."),
-                tx(L, f"The price went up by {p} zeds.", f"Цена выросла на {p} зедов.", f"Баға {p} зедке өсті."),
+                tx(L, f"The price went up by {p} tenge.", f"Цена выросла на {p} тенге.", f"Баға {p} теңгеге өсті."),
                 tx(L, f"The old price was {p}% lower than the new price.", f"Старая цена была на {p}% ниже новой.", f"Ескі баға жаңа бағадан {p}%-ға төмен болды.")]
-        steps = [f"{new} − {old} = {new - old}", f"{new - old} ÷ {old} = {fa(p / 100)} = {p}%", f"{new} ÷ {old} = {fa(1 + p / 100)}"]
+        steps = [f"{fm(new)} − {fm(old)} = {fm(new - old)}", f"{fm(new - old)} ÷ {fm(old)} = {fa(p / 100)} = {p}%", f"{fm(new)} ÷ {fm(old)} = {fa(1 + p / 100)}"]
         wrong = {1: "percent_base", 2: "other_quantity", 3: "percent_base"}
     else:
         n, m = R.randint(20, 30), R.randint(60, 80)

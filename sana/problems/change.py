@@ -9,24 +9,24 @@ from .core import *
      topic=("linear function linear equation", "линейная функция линейное уравнение", "сызықтық функция сызықтық теңдеу"))
 def phone_plans(level, L, R):
     name = R.choice(NAMES[L])
-    a, b = R.randint(3, 12), R.choice([0.2, 0.25, 0.3, 0.4, 0.5])
-    d = R.choice([x for x in (0.05, 0.1, 0.15) if x < b])
+    a, b = R.randint(15, 40) * 100, R.choice([10, 12, 15, 20, 25])
+    d = R.choice([x for x in (4, 5, 6, 8) if x < b])
     m = R.randint(4, 20) * 10
     c = rd(a + (b - d) * m)
     f = lambda x, dd=2: fmt(x, L, dd)
-    z = lambda x: cnt(x, "zed", L)
+    z = lambda x: cnt(x, "tenge", L, 0)
     pa = tx(L, f"Plan A: {z(a)} per month plus {z(b)} per minute.", f"Тариф A: {z(a)} в месяц плюс {z(b)} за минуту.", f"A тарифі: айына {z(a)} плюс әр минут үшін {z(b)}.")
     pb = tx(L, f"Plan B: {z(c)} per month plus {z(d)} per minute.", f"Тариф B: {z(c)} в месяц плюс {z(d)} за минуту.", f"B тарифі: айына {z(c)} плюс әр минут үшін {z(d)}.")
     if level == 1:
         mins = R.randint(5, 30) * 10
         cost = a + b * mins
         return {"title": tx(L, "Phone bill", "Счёт за телефон", "Телефон шоты"),
-                "context": tx(L, "A phone company offers this plan:\n", "Телефонная компания предлагает такой тариф:\n", "Телефон компаниясы мынадай тариф ұсынады:\n") + pa,
+                "context": tx(L, "A mobile operator offers this plan:\n", "Мобильный оператор предлагает такой тариф:\n", "Ұялы байланыс операторы мынадай тариф ұсынады:\n") + pa,
                 "question": tx(L, f"{name} talks for {mins} minutes this month. How much is the bill?", f"{name} говорит {mins} минут в этом месяце. Каков счёт?", f"{name} осы айда {mins} минут сөйлеседі. Шот қанша?"),
-                "answer": num(rd(cost), 0.01, u("zeds", L)),
+                "answer": num(rd(cost), 0.01, u("tenge", L)),
                 "steps": [f"{a} + {f(b)} × {mins}", f"= {a} + {f(b * mins)} = {f(cost)}"],
                 "wrong": [{"value": b * mins, "id": "forgot_step"}, {"value": (a + b) * mins, "id": "wrong_operation"}]}
-    ctx = tx(L, "A phone company offers two plans:\n", "Телефонная компания предлагает два тарифа:\n", "Телефон компаниясы екі тариф ұсынады:\n") + pa + "\n" + pb
+    ctx = tx(L, "A mobile operator offers two plans:\n", "Мобильный оператор предлагает два тарифа:\n", "Ұялы байланыс операторы екі тариф ұсынады:\n") + pa + "\n" + pb
     if level == 2:
         return {"title": tx(L, "When do plans cost the same?", "Когда тарифы стоят одинаково?", "Тарифтер қашан бірдей тұрады?"), "context": ctx,
                 "question": tx(L, "For how many minutes per month do both plans cost the same?", "При скольких минутах в месяц оба тарифа стоят одинаково?", "Айына неше минутта екі тариф бірдей тұрады?"),
@@ -36,10 +36,10 @@ def phone_plans(level, L, R):
     mins = m + R.choice([-1, 1]) * R.randint(3, 10) * 10
     A, B = a + b * mins, c + d * mins
     return {"title": tx(L, "Choosing a plan", "Выбор тарифа", "Тариф таңдау"), "context": ctx,
-            "question": tx(L, f"{name} expects to talk {mins} minutes per month. How many zeds per month does {name} save by choosing the cheaper plan instead of the other one?",
-                           f"{name} ожидает говорить {mins} минут в месяц. Сколько зедов в месяц {name} экономит, выбирая более дешёвый тариф вместо другого?",
-                           f"{name} айына {mins} минут сөйлесуді жоспарлайды. Арзан тарифті таңдау арқылы айына қанша зед үнемдейді?"),
-            "answer": num(rd(abs(A - B)), 0.011, u("zeds", L)),
+            "question": tx(L, f"{name} expects to talk {mins} minutes per month. How many tenge per month does {name} save by choosing the cheaper plan instead of the other one?",
+                           f"{name} ожидает говорить {mins} минут в месяц. Сколько тенге в месяц {name} экономит, выбирая более дешёвый тариф вместо другого?",
+                           f"{name} айына {mins} минут сөйлесуді жоспарлайды. Арзан тарифті таңдау арқылы айына неше теңге үнемдейді?"),
+            "answer": num(rd(abs(A - B)), 0.011, u("tenge", L)),
             "steps": [f"A: {a} + {f(b)} × {mins} = {f(A)}", f"B: {f(c)} + {f(d)} × {mins} = {f(B)}",
                       f"{'A' if A < B else 'B'}: {f(max(A, B))} − {f(min(A, B))} = {f(abs(A - B))}"],
             "wrong": [{"value": min(A, B), "id": "other_quantity"}, {"value": max(A, B), "id": "other_quantity"}]}

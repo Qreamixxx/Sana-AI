@@ -12,22 +12,22 @@ def floor_unit(level, L, R):
     W, Ln, w, l = floor_params(R)
     area = W * Ln - w * l
     cov = R.choice([1.5, 2, 2.5])
-    price = R.choice([12, 15, 18, 24])
+    price = R.choice([4500, 5200, 6000, 7500])
     extra = 1.1 if level == 3 else 1.0
     need = area * extra
     boxes = math.ceil(need / cov - 1e-9)
     f = lambda x, d=3: fmt(x, L, d)
     base = floor_base(W, Ln, w, l, L)
-    base["context"] += " " + tx(L, f"The floor will be covered with tiles. One box covers {fmt(cov, L)} m² and costs {cnt(price, 'zed', L)}." + (" The builder adds 10% extra for broken and cut tiles." if level == 3 else ""),
-                                f"Пол покроют плиткой. Одна коробка покрывает {fmt(cov, L)} м² и стоит {cnt(price, 'zed', L)}." + (" Строитель добавляет 10% на бой и подрезку." if level == 3 else ""),
-                                f"Еден плиткамен жабылады. Бір қорап {fmt(cov, L)} м² жабады және {cnt(price, 'zed', L)} тұрады." + (" Құрылысшы сынған және кесілген плиткаларға 10% қосады." if level == 3 else ""))
+    base["context"] += " " + tx(L, f"The floor will be covered with tiles. One box covers {fmt(cov, L)} m² and costs {cnt(price, 'tenge', L, 0)}." + (" The builder adds 10% extra for broken and cut tiles." if level == 3 else ""),
+                                f"Пол покроют плиткой. Одна коробка покрывает {fmt(cov, L)} м² и стоит {cnt(price, 'tenge', L, 0)}." + (" Строитель добавляет 10% на бой и подрезку." if level == 3 else ""),
+                                f"Еден плиткамен жабылады. Бір қорап {fmt(cov, L)} м² жабады және {cnt(price, 'tenge', L, 0)} тұрады." + (" Құрылысшы сынған және кесілген плиткаларға 10% қосады." if level == 3 else ""))
     st = area_steps(W, Ln, w, l, L)
     return {**base, "title": tx(L, "Tiling a room", "Укладка плитки", "Плитка төсеу"), "items": [
         {"question": tx(L, "What is the area of the floor in m²?", "Чему равна площадь пола в м²?", "Еденнің ауданы неше м²?"), "answer": num(area, 0.01, u("m2", L)), "steps": st, "wrong": [{"value": W * Ln, "id": "ignored_cutout"}]},
         {"question": tx(L, "How many boxes of tiles must be bought?", "Сколько коробок плитки нужно купить?", "Неше қорап плитка сатып алу керек?"), "answer": num(boxes, 0.01, u("boxes", L)),
          "steps": st + [f"{f(need)} ÷ {fmt(cov, L)} = {f(need / cov)} → {boxes}"], "wrong": [{"value": math.floor(need / cov), "id": "round_up"}, {"value": math.ceil(area / cov), "id": "forgot_step"}]},
-        {"question": tx(L, "What is the total cost of the tiles, in zeds?", "Какова общая стоимость плитки, в зедах?", "Плитканың жалпы құны неше зед?"), "answer": num(boxes * price, 0.01, u("zeds", L)),
-         "steps": st + [f"{boxes} × {price} = {boxes * price}"], "wrong": [{"value": need / cov * price, "id": "round_up", "tol": 0.011}, {"value": area * price, "id": "other_quantity"}]},
+        {"question": tx(L, "What is the total cost of the tiles, in tenge?", "Какова общая стоимость плитки, в тенге?", "Плитканың жалпы құны неше теңге?"), "answer": num(boxes * price, 0.01, u("tenge", L)),
+         "steps": st + [f"{boxes} × {fmt(price, L, 0)} = {fmt(boxes * price, L, 0)}"], "wrong": [{"value": need / cov * price, "id": "round_up", "tol": 0.011}, {"value": area * price, "id": "other_quantity"}]},
     ]}
 
 

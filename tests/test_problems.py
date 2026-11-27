@@ -111,8 +111,8 @@ class Parsing(unittest.TestCase):
         self.assertEqual(cnt(5, "tile", "ru"), "5 плиток")
         self.assertEqual(cnt(21, "tile", "ru"), "21 плитка")
         self.assertEqual(cnt(12, "tile", "ru"), "12 плиток")
-        self.assertEqual(cnt(1.5, "zed", "ru"), "1,5 зеда")
-        self.assertEqual(cnt(1, "zed", "en"), "1 zed")
+        self.assertEqual(cnt(1.5, "tile", "ru"), "1,5 плитки")
+        self.assertEqual(cnt(1, "tile", "en"), "1 tile")
 
 
 class Misconceptions(unittest.TestCase):

@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Only active on localhost/HTTPS (browser rule).
-const CACHE = 'sana-v5';
+const CACHE = 'sana-v9';
 const ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/api.js', '/i18n.js', '/ui.js', '/login.js', '/home.js', '/practice.js',
   '/exam.js', '/books.js', '/teacher.js', '/admin.js', '/icon.svg', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())));

@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, practice as pr, problems as P, rag, security as sec, tutor as T
+from . import __version__, pgen, practice as pr, problems as P, rag, security as sec, tutor as T
 from .db import DB
 from .llm import LLM, Busy, LLMError, lan_ip
 
@@ -160,6 +160,8 @@ def make_handler(app: App):
             return self.client_address[0]
 
         def is_local(self):
+            if self.headers.get("X-Forwarded-For") or self.headers.get("CF-Connecting-IP") or self.headers.get("Forwarded"):
+                return False        # came through a tunnel/proxy running on this machine: not the person at the keyboard
             return self.ip() in ("127.0.0.1", "::1")
 
         def send_json(self, obj, status=200, headers=None):
@@ -778,6 +780,64 @@ def make_handler(app: App):
             if not cid:
                 raise ApiError(404, "No such problem")
             self.send_json({"ok": True, "id": cid})
+
+        def h_teacher_generate(self, q):
+            """AI drafts of new problems on a topic (SSE). Answers are re-computed by the server; the teacher reviews and saves."""
+            s = self.need("teacher")
+            d = self.json_body()
+            self.throttle("pgen", 20, 3600)
+            topic = T.sanitize(d.get("topic"), 120)
+            if len(topic) < 3:
+                raise ApiError(400, "Write a topic")
+            lang = d.get("lang") if d.get("lang") in P.LANGS else "en"
+            level = d.get("level") if d.get("level") in (1, 2, 3) else 2
+            grade = d.get("grade") if d.get("grade") in (7, 8, 9) else 8
+            n = min(5, max(1, int(d.get("count") or 3)))
+            second = bool(d.get("second"))
+            existing = [r["question"] for r in app.db.custom_list(s["class_id"])]
+            try:
+                snippets = app.search_books(s["class_id"], topic, 2)
+            except Exception:
+                snippets = []
+            self.sse_start()
+            found = []
+            try:
+                for rnd in range(2):                       # a second round asks only for what is still missing
+                    want = n - len(found)
+                    if want <= 0:
+                        break
+                    self.sse({"status": "writing", "round": rnd + 1})
+                    msgs = pgen.build_messages(topic, lang, level, want, snippets, existing + [f["question"] for f in found], grade)
+                    text, last = "", 0
+                    with app.llm.slot():
+                        for delta in app.llm.stream(msgs, max_tokens=2600):
+                            text += delta
+                            if len(text) - last > 60:      # keeps the connection (and any tunnel) alive and shows progress
+                                last = len(text)
+                                self.sse({"tick": last})
+                    drafts = pgen.parse_reply(text, existing + [f["question"] for f in found], lang)
+                    log.info("problem maker round %d: %d of %d drafts passed the check (%s)", rnd + 1, len(drafts), want, topic)
+                    for dr in drafts[:want]:
+                        dr["second"] = None
+                        if second:
+                            self.sse({"status": "checking"})
+                            try:
+                                with app.llm.slot():
+                                    sol = "".join(app.llm.stream(pgen.solve_messages(dr["context"], dr["question"], lang), max_tokens=900))
+                                got = pgen.parse_solve(sol)
+                                dr["second"] = None if got is None else pgen.agrees(got, dr["answer"])
+                            except (Busy, LLMError):
+                                dr["second"] = None
+                        found.append(dr)
+                        self.sse({"draft": dr})
+                self.sse({"done": True, "asked": n, "found": len(found), "sources": [{"book": x["book"], "page": x["page"]} for x in snippets]})
+            except Busy:
+                self.sse({"error": T.BUSY[lang], "busy": True})
+            except LLMError as e:
+                log.warning("problem maker: LLM unavailable: %s", e)
+                self.sse({"error": T.OFFLINE[lang], "offline": True})
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
 
         def h_teacher_custom_delete(self, q):
             s = self.need("teacher")

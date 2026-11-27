@@ -1,4 +1,4 @@
-import { api, ApiError } from './api.js';
+import { api, ApiError, ssePost } from './api.js';
 import { t, getLang } from './i18n.js';
 import { $, $$, esc, main, ago, pct, band, CATS, CAT_ICON, goto } from './ui.js';
 
@@ -50,6 +50,17 @@ export async function renderTeacher(app) {
         <div class="grid2"><label>${t('countL')}<input id="acount" type="number" min="1" max="20" value="3"/></label>
         <label>${t('dueDays')}<input id="adue" type="number" min="0" max="120"/></label></div>
         <p id="asm" class="small err-text"></p><button class="btn primary">${t('assignBtn')}</button></form></section>
+    <section class="card stack" style="margin-top:1rem"><h3>✨ ${t('genTitle')}</h3>
+      <form id="gf" class="stack"><div class="row"><input id="gt" class="grow" maxlength="120" required placeholder="${esc(t('genTopic'))}"/>
+        </div>
+        <div class="row"><select id="gg">${[7, 8, 9].map((g) => `<option value="${g}"${g === 8 ? ' selected' : ''}>${t('gradeL')} ${g}</option>`).join('')}</select>
+        <select id="gl">${[1, 2, 3].map((l) => `<option value="${l}"${l === 2 ? ' selected' : ''}>${t('levelL')} ${l}</option>`).join('')}</select>
+        <label class="row small" style="font-weight:500">${t('countL')} <input id="gn" type="number" min="1" max="5" value="3" style="width:4.5rem"/></label>
+        <label class="row small" style="font-weight:500"><input type="checkbox" id="g2"/> ${t('genSecond')}</label>
+        <button class="btn primary" id="gb">${t('genBtn')}</button></div>
+        <div class="row">${d.catalog.slice(0, 8).map((c) => `<button type="button" class="tag" data-gtopic="${esc(c.title)}">${esc(c.title)}</button>`).join('')}</div></form>
+      <p id="gm" class="small muted"></p><div id="gout" class="stack"></div>
+      <button class="btn hidden" id="gall">${t('genAddAll')}</button></section>
     <section class="card stack" style="margin-top:1rem"><h3>${t('myProblems')}</h3>
       ${d.custom.length ? `<ul class="plain">${d.custom.map((c) => `<li class="row"><span class="grow"><b>${esc(c.title)}</b> <span class="muted small">${esc(c.question).slice(0, 60)} → ${c.answer} ${esc(c.unit || '')}</span></span><button class="btn small-btn" data-ced="${c.id}">${t('edit')}</button> <button class="btn small-btn danger" data-cdel="${c.id}">✕</button></li>`).join('')}</ul>` : ''}
       <form id="cpf" class="stack"><h4 id="cph">${t('newProblem')}</h4><input type="hidden" id="cid"/>
@@ -65,6 +76,37 @@ export async function renderTeacher(app) {
       <form class="row" id="tp"><input id="np" type="password" inputmode="numeric" maxlength="8" pattern="\\d{4,8}" placeholder="${esc(t('newPin'))}" required/><button class="btn">${t('save')}</button></form></section>
     ${d.ratings.length ? `<section class="card" style="margin-top:1rem"><h3>${t('tutorFeedback')}</h3><p>👍 ${d.ratings.reduce((a, r) => a + (r.up || 0), 0)} · 👎 ${d.ratings.reduce((a, r) => a + (r.down || 0), 0)}</p></section>` : ''}
     <p class="small center"><a href="#/books">📚 ${t('books')}</a></p>`;
+  $$('[data-gtopic]').forEach((b) => (b.onclick = () => { $('#gt').value = b.dataset.gtopic; }));
+  const drafts = [];
+  const fillForm = (p) => { $('#cid').value = ''; $('#ct').value = p.title; $('#cc').value = p.context; $('#cq').value = p.question; $('#ca').value = p.answer; $('#cu').value = p.unit || ''; $('#ch').value = p.hint; $('#cs').value = p.solution; $('#ccat').value = p.category; };
+  const addDraft = async (i, b) => { try { await api('teacher/custom_save', drafts[i]); b.textContent = t('genAdded'); b.disabled = true; drafts[i].saved = true; } catch (err) { alert(err.message); } };
+  const showDraft = (p, i) => {
+    const el = document.createElement('div'); el.className = 'card stack';
+    el.innerHTML = `<div class="row"><b class="grow">${esc(p.title)}</b><span class="tag">${t(p.category)}</span></div><p style="white-space:pre-line">${esc(p.context)}</p><p><b>${esc(p.question)}</b></p>
+      <p class="small"><b>→ ${p.answer} ${esc(p.unit)}</b> <span class="muted">· ✓ ${t('genChecked')}${p.second === true ? ' · ✓ ' + t('genSecondOk') : ''}</span></p>
+      ${p.second === false ? `<p class="small err-text">⚠ ${t('genSecondBad')}</p>` : ''}
+      ${p.hint ? `<p class="small muted">💡 ${esc(p.hint)}</p>` : ''}${p.solution ? `<p class="small muted">${esc(p.solution)}</p>` : ''}
+      <div class="row"><button class="btn primary" data-gadd>${t('genAdd')}</button><button class="btn" data-gedit>${t('genEdit')}</button></div>`;
+    el.querySelector('[data-gadd]').onclick = (e) => addDraft(i, e.target);
+    el.querySelector('[data-gedit]').onclick = () => { fillForm(p); $('#cpf').scrollIntoView({ behavior: 'smooth' }); };
+    $('#gout').appendChild(el);
+  };
+  $('#gf').onsubmit = async (e) => {
+    e.preventDefault(); $('#gb').disabled = true; $('#gout').innerHTML = ''; drafts.length = 0; $('#gall').classList.add('hidden');
+    let dots = 0;
+    $('#gm').textContent = t('genWorking');
+    try {
+      await ssePost('teacher/generate', { topic: $('#gt').value, lang: getLang(), grade: Number($('#gg').value), level: Number($('#gl').value), count: Number($('#gn').value), second: $('#g2').checked }, (ev) => {
+        if (ev.tick) { dots = (dots + 1) % 4; $('#gm').textContent = t('genWorking') + ' ' + '·'.repeat(dots + 1); }
+        else if (ev.status === 'checking') $('#gm').textContent = t('genChecking');
+        else if (ev.draft) { drafts.push(ev.draft); showDraft(ev.draft, drafts.length - 1); $('#gall').classList.remove('hidden'); }
+        else if (ev.error) $('#gm').textContent = ev.error;
+        else if (ev.done) $('#gm').textContent = drafts.length ? t('genReview') + ' ' + t('genCount', { a: drafts.length, b: ev.asked }) : t('genNone');
+      });
+    } catch (err) { $('#gm').textContent = err.message; }
+    $('#gb').disabled = false;
+  };
+  $('#gall').onclick = async () => { const bs = $$('#gout [data-gadd]'); for (let i = 0; i < bs.length; i++) if (!drafts[i].saved) await addDraft(i, bs[i]); renderTeacher(app); };
   const fillLv = () => { const o = $('#atpl').selectedOptions[0]; $('#alv').innerHTML = o.dataset.lv.split(',').map((l) => `<option>${l}</option>`).join(''); $('#acount').disabled = o.value.startsWith('custom:'); };
   $('#atpl').onchange = fillLv; fillLv();
   $('#asf').onsubmit = async (e) => {

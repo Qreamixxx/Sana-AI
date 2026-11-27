@@ -221,6 +221,37 @@ class ApiTests(unittest.TestCase):
         # student cannot see teacher data
         self.assertEqual(s.get("/api/teacher/overview")[0], 401)
 
+    def test_ai_problem_maker_checks_answers(self):
+        good = {"title": "Sale", "context": "A bike costs 12500 tenge. A 20% discount, then 300 tenge delivery.", "question": "What is the final price?",
+                "expr": "0.8*12500+300", "answer": 10300, "unit": "tenge", "hint": "Take the discount first.", "solution": "12500 x 0.8 = 10000; + 300", "category": "quantity"}
+        wrong = {**good, "title": "Wrong", "question": "Another question here?", "answer": 9999}
+        good2 = {**good, "title": "Pens", "context": "A pack has 24 pens and costs 1800 tenge.", "question": "What is the price of one pen?",
+                 "expr": "1800/24", "answer": 75, "hint": "The answer is 75."}
+        replies = [json.dumps({"problems": [good, wrong]}), json.dumps({"problems": [good2]})]
+        calls = []
+
+        def fake(msgs, max_tokens=None):
+            calls.append(msgs)
+            return iter([replies[min(len(calls), 2) - 1]])
+        t = Client(self.port)
+        t.post("/api/teacher/create", {"name": "Gen", "pin": "1234"})
+        self.assertEqual(t.post("/api/teacher/generate", {"topic": "x"})[0], 400)
+        orig = self.app.llm.stream
+        self.app.llm.stream = fake
+        try:
+            st, raw = t.req("POST", "/api/teacher/generate", {"topic": "percentages", "lang": "en", "count": 2}, raw=True)
+        finally:
+            self.app.llm.stream = orig
+        self.assertEqual(st, 200)
+        evs = [json.loads(b[5:]) for b in raw.decode().split("\n\n") if b.startswith("data:")]
+        drafts = [e["draft"] for e in evs if "draft" in e]
+        self.assertEqual([d["title"] for d in drafts], ["Sale", "Pens"])      # wrong answer dropped, missing one re-requested
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(drafts[1]["hint"], "")                                # a hint that gives the answer away is removed
+        self.assertTrue(evs[-1]["done"] and evs[-1]["found"] == 2)
+        self.assertEqual(t.post("/api/teacher/custom_save", drafts[0])[0], 200)
+        self.assertEqual(Client(self.port).post("/api/teacher/generate", {"topic": "percentages"})[0], 401)
+
     def test_teacher_problems_and_assignments(self):
         t = Client(self.port)
         code = t.post("/api/teacher/create", {"name": "8A", "pin": "1234"})[1]["code"]

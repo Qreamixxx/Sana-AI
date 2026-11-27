@@ -25,8 +25,9 @@ export async function upload(path, file) {
 }
 
 // Server-sent events over POST: calls onEvent for each {t|replace|done|error}
-export async function sseTutor(body, onEvent, signal) {
-  const res = await api('tutor', body, { raw: true });
+export const sseTutor = (body, onEvent, signal) => ssePost('tutor', body, onEvent, signal);
+export async function ssePost(path, body, onEvent, signal) {
+  const res = await api(path, body, { raw: true });
   if (!res.ok) { let d = null; try { d = await res.json(); } catch {} throw new ApiError(res.status, d); }
   const reader = res.body.getReader();
   const dec = new TextDecoder();

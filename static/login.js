@@ -5,8 +5,7 @@ import { $, $$, esc, main, goto } from './ui.js';
 export function renderLogin(app) {
   main().innerHTML = `
     <section class="card narrow center">
-      <div class="seg" id="seg">${Object.entries(LANGS).map(([k, v]) => `<button type="button" data-l="${k}" class="${k === getLang() ? 'on' : ''}">${v}</button>`).join('')}</div>
-      <div class="logo-big">∑</div>
+      <img class="logo-big" src="/icon.svg" alt="" width="84" height="84"/>
       <h1>${t('app')}</h1>
       <p class="muted">${t('tagline')}</p>
       <form id="lf" class="stack">
@@ -20,7 +19,6 @@ export function renderLogin(app) {
       <p class="small muted">🔒 ${t('consent')}</p>
       <p class="small"><a href="#/teacher">${t('iAmTeacher')}</a> · <a href="#/admin">${t('iAmAdmin')}</a></p>
     </section>`;
-  $$('#seg button').forEach((b) => (b.onclick = () => app.setLang(b.dataset.l)));
   const msg = (text, cls = '') => { $('#msg').className = 'small ' + cls; $('#msg').textContent = text; };
   const attempt = async (extra = {}) => {
     try {

@@ -7,6 +7,13 @@ from .server import App, ROOT, serve, setup_logging
 
 
 def main(argv=None):
+    # A path such as "Órleu" can't be printed in a Windows code page (cp1251) when output is redirected:
+    # never crash on console output, just replace the character.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(prog="sana", description="Sana AI - local PISA-style maths trainer")
     e = os.getenv
     ap.add_argument("--host", default=e("HOST", "0.0.0.0"), help="0.0.0.0 = reachable from phones on your Wi-Fi; 127.0.0.1 = this PC only")
@@ -45,7 +52,7 @@ def main(argv=None):
     print(f"  On this PC:      {proto}://localhost:{a.port}")
     if a.host == "0.0.0.0":
         print(f"  On your phone:   {proto}://{lan_ip()}:{a.port}   (same Wi-Fi)")
-    print(f"  AI server:       {app.llm['llm_url']}  model: {app.llm['model'] or 'auto'}")
+    print(f"  AI server:       {app.llm['llm_url']}  model: {app.llm['model'] or 'not set (LLM_MODEL)'}")
     st = app.llm.status()
     print(f"  AI status:       {'OK, using ' + repr(st['model']) if st['ok'] else 'not reachable yet - set it in the app: Admin > AI server'}")
     if not app.db.admin_exists():

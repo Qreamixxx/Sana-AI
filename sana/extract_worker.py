@@ -5,6 +5,8 @@ import json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 MAX_PAGES = 3000
+# The parent reads this pipe as UTF-8; on Windows the default would be the ANSI code page (cp1251 etc.)
+sys.stdout.reconfigure(encoding="utf-8")
 
 
 def emit(o):

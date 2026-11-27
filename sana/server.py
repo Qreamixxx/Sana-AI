@@ -458,6 +458,10 @@ def make_handler(app: App):
                 self.sse({"done": True, "safety": True})
                 log.warning("safety message shown to student %s", st["id"])
                 return
+            if mode == "ask" and T.is_answer_request(question):   # refused by template, the LLM is not asked
+                self.sse({"t": T.refusal(p, lang)})
+                self.sse({"done": True, "refused": True})
+                return
             level = None
             if mode == "hint":
                 level = min(3, iss["hints"] + 1)

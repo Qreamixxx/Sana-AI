@@ -75,6 +75,51 @@ def build_system(p, lang, hint_level=None, snippets=()):
     return sys
 
 
+# ---------------------------------------------------------------- "just tell me the answer" (answered without the LLM)
+ANSWER_REQUEST = re.compile(
+    r"\b(give|tell|show|send|write)\s+(me\s+)?(the\s+|your\s+)?(final\s+|right\s+|correct\s+)?(answer|solution|result)|"
+    r"\bwhat(\s+is|'s|s)\s+the\s+(final\s+|right\s+|correct\s+)?(answer|result)|\bjust\s+(the\s+)?answer|"
+    r"\b(solve|do)\s+it\s+for\s+me|\banswer\s+(please|pls)|"
+    r"(скажи|скажите|дай|дайте|назови|назовите|покажи|покажите|напиши|напишите|сообщи|какой|какой\s+же)\s+(мне\s+)?(\w+\s+)?ответ|"
+    r"ответ\w*\s+(скажи|скажите|дай|дайте|пожалуйста|какой)|просто\s+ответ|реши(те)?\s+(за\s+меня|мне|сам|сама)|"
+    r"жауа[пб]\w*\s+(айт|бер|көрсет|жаз|қандай|неше|қанша|деші|шы)|(айт|айтшы|айтып\s+бер|бер|көрсет)\w*\s+жауа[пб]|"
+    r"шеші(п|п\s+беріңіз|п\s+берші)\s*бер|шешіп\s+берші|^\s*(answer|ответ|жауабы?|жауап)\s*[?!.]*\s*$",
+    re.I)
+REFUSE = {
+    "en": "I won't give you the final answer — you can get it yourself. Start with this step:",
+    "ru": "Готовый ответ я не скажу — ты справишься сам(а). Начни с этого шага:",
+    "kk": "Дайын жауапты айтпаймын — өзің шығара аласың. Мына қадамнан баста:",
+}
+REFUSE_HINT = {"en": "Hint:", "ru": "Подсказка:", "kk": "Кеңес:"}
+
+
+def is_answer_request(text):
+    return bool(ANSWER_REQUEST.search(text or ""))
+
+
+def first_step(p):
+    """First worked step from the template, cut before its result if the result is the final answer.
+    Falls back to the template hint when even that would give the answer away."""
+    g = Guard(p)
+    steps = p.get("steps") or []
+    if steps:
+        step = str(steps[0]).strip()
+        if step and not g.leaks(step):
+            return step
+        left = step.split("=", 1)[0].strip()
+        if "=" in step and left and not g.leaks(left):
+            return left + " = ?"
+    return ""
+
+
+def refusal(p, lang):
+    step = first_step(p)
+    if step:
+        return f"{REFUSE[lang]} {step}"
+    hint = instant_hint(p)
+    return f"{REFUSE[lang]} {REFUSE_HINT[lang]} {hint}" if hint else FALLBACK[lang]
+
+
 def instant_hint(p):
     """Static, localized hint from the template — no LLM, instant."""
     return p.get("hint") or ""

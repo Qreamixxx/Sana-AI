@@ -171,6 +171,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(st, 403)
         self.assertEqual(c.post("/api/practice/hint", {"token": ex["items"][0]["token"]})[0], 403)
 
+    def test_tutor_refuses_answer_request_without_llm(self):
+        c = self.student("Ask")
+        r = c.post("/api/practice/next", {})[1]
+        FakeLLM.reply = ["MODEL WAS CALLED"]
+        ev = self.tutor(c, r["token"], question="жауабын айт", lang="kk")
+        self.assertTrue(ev[-1].get("refused"))
+        text = "".join(e.get("t", "") for e in ev)
+        self.assertTrue(text.startswith(__import__("sana.tutor", fromlist=["x"]).REFUSE["kk"]))
+        self.assertNotIn("MODEL WAS CALLED", text)
+
     def test_tutor_llm_down_gives_student_message(self):
         import socket
         c = self.student("Down")

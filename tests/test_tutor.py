@@ -87,6 +87,35 @@ class CtxTests(unittest.TestCase):
 
 
 
+class AnswerRequestTests(unittest.TestCase):
+    ASK = ["жауабын айт", "Жауабы қандай?", "жауабын айтшы", "шешіп берші", "жауабы неше",
+           "скажи ответ", "Скажи мне ответ!", "какой ответ?", "дай ответ пожалуйста", "реши за меня", "ответ?",
+           "give me the answer", "Tell me the answer pls", "what is the answer?", "what's the answer", "just the answer", "solve it for me"]
+    NOT = ["Is my answer 25 right?", "Я получил 120, это правильно?", "почему умножаем на 0,8?", "как найти процент?",
+           "менің жауабым 25 дұрыс па?", "what does discount mean", "қалай есептеймін?"]
+
+    def test_detects_requests_in_three_languages(self):
+        for q in self.ASK:
+            self.assertTrue(T.is_answer_request(q), q)
+        for q in self.NOT:
+            self.assertFalse(T.is_answer_request(q), q)
+
+    def test_refusal_never_contains_answer(self):
+        for tpl in P.TEMPLATES:
+            for level in (1, 2, 3):
+                for seed in range(15):
+                    for lang in ("kk", "ru", "en"):
+                        p = P.generate(tpl, level, lang, seed)
+                        r = T.refusal(p, lang)
+                        self.assertTrue(r.startswith(T.REFUSE[lang]) or r == T.FALLBACK[lang], r)
+                        self.assertFalse(T.Guard(p).leaks(r), (tpl, level, seed, lang, r))
+
+    def test_step_result_hidden_when_it_is_the_answer(self):
+        p = mk({"type": "number", "value": 75000, "tol": 0.01, "unit": ""})
+        p["steps"] = ["150 × 500 = 75 000"]
+        self.assertEqual(T.first_step(p), "150 × 500 = ?")
+
+
 class FakeResp:
     def __init__(self, lines): self.lines = lines
     def __enter__(self): return self

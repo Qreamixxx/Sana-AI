@@ -257,5 +257,59 @@ class ApiTests(unittest.TestCase):
         self.assertIn("band", res)
 
 
+
+class CloudModeTests(unittest.TestCase):
+    """SPACE_HOST set (Hugging Face): no administration over the API, students and teachers unchanged."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.llm_srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLLM)
+        threading.Thread(target=cls.llm_srv.serve_forever, daemon=True).start()
+        cls.app = App(cls.tmp / "data", cls.tmp / "books", "127.0.0.1", 0, cloud=True)
+        cls.app.llm.update(llm_url=f"http://127.0.0.1:{cls.llm_srv.server_port}", model="fake-chat", embed_model="", api_key="secret-key")
+        cls.srv = serve(cls.app)
+        cls.app.port = cls.srv.server_port
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.port = cls.srv.server_port
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.llm_srv.shutdown()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_admin_api_is_closed_even_from_localhost(self):
+        c = Client(self.port)
+        self.assertEqual(c.post("/api/admin/setup", {"password": "longpassword"})[0], 403)
+        self.assertFalse(self.app.db.admin_exists())
+        self.assertEqual(c.post("/api/admin/login", {"password": "longpassword"})[0], 403)
+        self.assertEqual(c.post("/api/admin/config_set", {"llm_url": "http://evil.example", "model": "x"})[0], 403)
+        self.assertEqual(c.get("/api/admin/config")[0], 403)
+        self.assertEqual(self.app.llm["llm_url"], f"http://127.0.0.1:{self.llm_srv.server_port}/v1")
+        self.assertEqual(self.app.llm["model"], "fake-chat")
+        st, r = c.get("/api/state")
+        self.assertTrue(r["cloud"]); self.assertFalse(r["local"])
+
+    def test_read_only_ai_status(self):
+        st, r = Client(self.port).get("/api/health")
+        self.assertEqual(st, 200)
+        self.assertEqual(r["ai"], {"ok": True, "model": "fake-chat", "error": None})
+        self.assertNotIn("secret-key", json.dumps(r))
+
+    def test_student_and_teacher_work(self):
+        t = Client(self.port)
+        st, r = t.post("/api/teacher/create", {"name": "7A", "pin": "1234"})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(t.get("/api/teacher/overview")[0], 200)
+        c = Client(self.port)
+        self.assertEqual(c.post("/api/student/login", {"name": "Cloud", "class_code": r["code"]})[0], 200)
+        p = c.post("/api/practice/next", {})[1]
+        FakeLLM.reply = ["Look at ", "the data first."]
+        st, raw = c.post("/api/tutor", {"token": p["token"], "question": "help"}, raw=True)
+        self.assertEqual(st, 200)
+        events = [json.loads(l[6:]) for l in raw.decode().split("\n\n") if l.startswith("data: ")]
+        self.assertIn("the data first.", "".join(e.get("t", "") for e in events))
+
+
 if __name__ == "__main__":
     unittest.main()

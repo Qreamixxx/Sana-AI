@@ -21,8 +21,11 @@ class App:
     """Shared state for all requests."""
 
     def __init__(self, data_dir, textbooks_dir, host="0.0.0.0", port=8000, https=False, max_students=500,
-                 allowed_hosts=(), llm_config=None):
+                 allowed_hosts=(), llm_config=None, cloud=False):
         self.data = Path(data_dir)
+        # Public cloud demo (Hugging Face sets SPACE_HOST): no administration over the API, model settings come
+        # only from environment variables. Otherwise an admin could point llm_url elsewhere and receive the API key.
+        self.cloud = bool(cloud)
         self.data.mkdir(parents=True, exist_ok=True)
         self.host, self.port, self.https = host, port, https
         self.max_students = max_students
@@ -146,7 +149,20 @@ def make_handler(app: App):
             if n > limit:
                 raise ApiError(413, "Request too large")
             raw = self.rfile.read(n) if n else b""
+            self._body_read = True
             return raw
+
+        def drain_body(self):
+            """Read an unread (small) request body before an error reply: closing a socket with unread data
+            makes Windows send RST, and the client may lose the response."""
+            if getattr(self, "_body_read", False):
+                return
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if 0 < n <= MAX_BODY:
+                    self.rfile.read(n)
+            except (OSError, ValueError):
+                pass
 
         def json_body(self):
             raw = self.body()
@@ -212,6 +228,7 @@ def make_handler(app: App):
             self.dispatch("DELETE")
 
         def dispatch(self, method):
+            self._body_read = False     # one handler serves several keep-alive requests
             try:
                 if not sec.host_ok(self.headers.get("Host", ""), app.allowed_hosts, app.port):
                     raise ApiError(421, "Unexpected Host header (see --allow-host)")
@@ -231,6 +248,7 @@ def make_handler(app: App):
             except ApiError as e:
                 if method != "GET":
                     self.close_connection = True      # request body may be unread; don't reuse the socket
+                    self.drain_body()
                 self.send_json({"error": e.msg, **e.extra}, e.status, {"Connection": "close"} if method != "GET" else None)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
@@ -263,6 +281,8 @@ def make_handler(app: App):
         # ---------- API routing
         def api(self, method, route, q):
             name = route[5:].strip("/")
+            if app.cloud and name.startswith("admin/"):
+                raise ApiError(403, "Administration is disabled in the cloud demo")
             h = getattr(self, "h_" + name.replace("/", "_"), None)
             if not h or (method == "GET") != (name in GET_ROUTES):
                 raise ApiError(404, "not found")
@@ -271,7 +291,7 @@ def make_handler(app: App):
         # ================= state / auth
         def h_state(self, q):
             s = self.sess()
-            out = {"version": __version__, "admin_set": app.db.admin_exists(), "local": self.is_local(),
+            out = {"version": __version__, "admin_set": app.db.admin_exists(), "local": self.is_local() and not app.cloud, "cloud": app.cloud,
                    "https": app.https, "session": None}
             if s:
                 if s["role"] == "student":
@@ -763,7 +783,11 @@ def make_handler(app: App):
             self.send_json({"ok": True})
 
         def h_health(self, q):
-            self.send_json({"ok": True, "version": __version__, "uptime": int(time.time() - app.started)})
+            out = {"ok": True, "version": __version__, "uptime": int(time.time() - app.started)}
+            if app.cloud:   # read-only AI status instead of the admin page
+                st = app.llm.status()
+                out["ai"] = {"ok": st["ok"], "model": st.get("model"), "error": st.get("error")}
+            self.send_json(out)
 
     return Handler
 

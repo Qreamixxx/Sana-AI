@@ -34,7 +34,8 @@ def main(argv=None):
     data = Path(a.data)
     setup_logging(data, a.verbose)
     https = bool(a.https_cert and a.https_key)
-    app = App(data, a.textbooks, a.host, a.port, https, a.max_students, a.allow_host)
+    cloud = bool(e("SPACE_HOST"))
+    app = App(data, a.textbooks, a.host, a.port, https, a.max_students, a.allow_host, cloud=cloud)
     upd = {k: v for k, v in (("llm_url", a.llm_url), ("model", a.model), ("api_key", a.api_key), ("embed_model", a.embed_model)) if v is not None}
     if upd:
         app.llm.update(**upd)
@@ -55,7 +56,9 @@ def main(argv=None):
     print(f"  AI server:       {app.llm['llm_url']}  model: {app.llm['model'] or 'not set (LLM_MODEL)'}")
     st = app.llm.status()
     print(f"  AI status:       {'OK, using ' + repr(st['model']) if st['ok'] else 'not reachable yet - set it in the app: Admin > AI server'}")
-    if not app.db.admin_exists():
+    if cloud:
+        print("  Admin:           disabled (cloud demo, SPACE_HOST is set); AI settings come from environment variables")
+    elif not app.db.admin_exists():
         print("  Admin:           no password yet - open the app ON THIS PC and set one (Admin).")
     print(f"  Textbooks:       {len(app.libs['default'].files())} in {a.textbooks}")
     print(f"  Data & logs:     {data}")

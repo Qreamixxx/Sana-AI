@@ -1,6 +1,6 @@
 import { api, ApiError } from './api.js';
 import { t, LANGS, getLang, setLang } from './i18n.js';
-import { $, $$, esc, main, pct, band, CATS, CAT_ICON, goto } from './ui.js';
+import { $, $$, esc, main, pct, band, CATS, CAT_ICON, goto, trendChart } from './ui.js';
 
 export async function renderHome(app) {
   main().innerHTML = `<p class="muted center">${t('loading')}</p>`;
@@ -15,7 +15,7 @@ export async function renderHome(app) {
     <section class="hero card">
       <div>
         <h1>${t('hi', { name: esc(me.name) })}</h1>
-        <p class="muted">${total ? `${t('correctOf', { a: ok, b: total })} · ${t('streakDays', { n: streak(prog.days) })}` : ''}</p>
+        <p class="muted">${total ? `${t('correctOf', { a: ok, b: total })}` : ''}</p>
         <div class="row">
           <button class="btn primary big" data-go="practice">${t('adaptive')}</button>
           ${prog.due_reviews ? `<button class="btn big" data-go="practice">${t('reviewDue', { n: prog.due_reviews })}</button>` : ''}
@@ -28,8 +28,12 @@ export async function renderHome(app) {
       <div class="card stat"><span class="small muted">${t('todayL')}</span><strong>${prog.today.n}<span class="muted"> / ${GOAL}</span></strong>
         <div class="bar"><i style="width:${Math.min(100, Math.round(prog.today.n / GOAL * 100))}%"></i></div><span class="small muted">${prog.today.n >= GOAL ? '🎉 ' + t('goalDone') : t('goalL')}</span></div>
       <div class="card stat"><span class="small muted">${t('accuracyL')}</span><strong>${total ? Math.round(ok / total * 100) : '–'}${total ? '<span class="muted">%</span>' : ''}</strong><span class="small muted">${t('correctOf', { a: ok, b: total })}</span></div>
-      <div class="card stat"><span class="small muted">${t('streakL')}</span><strong>🔥 ${streak(prog.days)}</strong><span class="small muted">${t('daysL')}</span></div>
       <div class="card stat"><span class="small muted">${t('last7')}</span><div class="week">${weekBars(prog.week)}</div></div>
+    </section>
+    <section class="card trend"><h3>📝 ${t('examTrend')}</h3>
+      ${(prog.exam_trend || []).some((w) => w.avg != null)
+        ? trendChart([{ name: t('you'), vals: prog.exam_trend.map((w) => w.avg), cls: 'me' }].concat(prog.class_exam_trend && prog.class_exam_trend.some((w) => w.avg != null) ? [{ name: t('classAvg'), vals: prog.class_exam_trend.map((w) => w.avg), cls: 'cls' }] : []), prog.exam_trend.map((w) => w.start), getLang())
+        : `<p class="muted">${t('noExamsYet')}</p><button class="btn" data-go="exam">📝 ${t('exam')}</button>`}
     </section>
     ${(prog.assignments || []).length ? `<h2 class="section-title">${t('assigned')}</h2><section class="card"><ul class="plain assign-list">${prog.assignments.map((a) => `<li class="row"><span class="grow"><b>${esc(a.title)}</b> <span class="muted small">${a.done}/${a.count}${a.due ? ' · ' + (a.due * 1000 < Date.now() && a.done < a.count ? `<span class="err-text">${t('overdue')}</span>` : t('dueIn', { d: new Date(a.due * 1000).toLocaleDateString() })) : ''}</span></span>${a.done >= a.count ? '✅' : `<button class="btn small-btn primary" data-as="${a.id}">${t('start2')}</button>`}</li>`).join('')}</ul></section>` : ''}
     <h2 class="section-title">${t('areas')}</h2>
@@ -46,8 +50,7 @@ export async function renderHome(app) {
     ${prog.exams.length ? `<h2 class="section-title">${t('pastExams')}</h2><section class="card"><ul class="plain">${prog.exams.map((e) => `<li>${new Date(e.finished * 1000).toLocaleDateString()} — ${t('resultLevel')}: <b>${band(e.theta)}</b>/6 · ${t('score')}: ${Math.round(e.score * 100)}%</li>`).join('')}</ul></section>` : ''}`;
   $$('[data-go]').forEach((b) => (b.onclick = () => { app.focus = null; app.pick = null; location.hash = '#/' + b.dataset.go; }));
   $$('[data-as]').forEach((b) => (b.onclick = () => { app.assignment = Number(b.dataset.as); app.focus = null; location.hash = '#/practice'; }));
-  const box = $('#topics');
-  const byTpl = Object.fromEntries((prog.by_template || []).map((x) => [x.tpl, x]));
+  const box = $('#topics'), byTpl = Object.fromEntries((prog.by_template || []).map((x) => [x.tpl, x]));
   $$('[data-cat]').forEach((b) => (b.onclick = () => {
     const c = b.dataset.cat;
     if (box.dataset.open === c && !box.classList.contains('hidden')) { box.classList.add('hidden'); return; }
@@ -72,16 +75,6 @@ function weekBars(rows) {
     out.push(`<span class="wb" title="${n}"><i style="height:${Math.min(100, 12 + n * 14)}%;opacity:${n ? 1 : .25}"></i><em>${d.toLocaleDateString(getLang(), { weekday: 'narrow' })}</em></span>`);
   }
   return out.join('');
-}
-
-function streak(days) {
-  let n = 0;
-  const d = new Date();
-  const key = (x) => x.toLocaleDateString('sv');   // yyyy-mm-dd, local
-  const set = new Set(days);
-  if (!set.has(key(d))) d.setDate(d.getDate() - 1);
-  while (set.has(key(d))) { n++; d.setDate(d.getDate() - 1); }
-  return n;
 }
 
 export function renderMe(app) {

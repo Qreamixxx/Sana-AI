@@ -235,6 +235,24 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((r["problem"]["category"], r["problem"]["level"]), ("quantity", 3))
         self.assertEqual(s.post("/api/practice/next", {"tpl": "no_such"})[0], 400)
 
+    def test_exam_trend_for_student_and_class(self):
+        import time
+        s = self.student("Trendy")
+        st, prog = s.get("/api/progress?lang=en")
+        self.assertEqual(len(prog["exam_trend"]), 13)
+        self.assertTrue(all(w["avg"] is None for w in prog["exam_trend"]))
+        db = self.app.db
+        me = db.one("SELECT id FROM students WHERE name=?", ("Trendy",))["id"]
+        now = time.time()
+        for ago_days, score in ((2, 0.5), (3, 0.7), (40, 0.4), (200, 0.9)):    # the last one is older than 3 months
+            eid = db.exam_new(me, [], 30)
+            db.x("UPDATE exams SET finished=?, theta=0, score=? WHERE id=?", (now - ago_days * 86400, score, eid))
+        tr = db.exam_trend(sid=me)
+        vals = [w["avg"] for w in tr if w["avg"] is not None]
+        self.assertEqual(sorted(vals), [0.4, 0.6])                              # this week averaged, 200-day-old exam ignored
+        self.assertEqual(tr[-1]["n"], 2)
+        self.assertEqual(len(db.practice_trend(1)), 13)
+
     def test_ai_problem_maker_checks_answers(self):
         good = {"title": "Sale", "context": "A bike costs 12500 tenge. A 20% discount, then 300 tenge delivery.", "question": "What is the final price?",
                 "expr": "0.8*12500+300", "answer": 10300, "unit": "tenge", "hint": "Take the discount first.", "solution": "12500 x 0.8 = 10000; + 300", "category": "quantity"}

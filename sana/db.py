@@ -264,6 +264,36 @@ class DB:
         return {"by_category": by_cat, "by_template": tpl, "misconceptions": mis, "days": [d["d"] for d in days],
                 "week": week, "today": {"n": today["n"], "ok": today["ok"]}}
 
+    WEEK = 7 * 86400
+
+    def _buckets(self, rows, weeks, key):
+        """Group (ts, value) rows into `weeks` weekly averages, oldest first (None = no data that week)."""
+        now = time.time()
+        b = [[] for _ in range(weeks)]
+        for r in rows:
+            i = weeks - 1 - int((now - r["ts"]) // self.WEEK)
+            if 0 <= i < weeks:
+                b[i].append(r["v"])
+        return [{"start": now - (weeks - 1 - i) * self.WEEK, "n": len(x), key: round(sum(x) / len(x), 3) if x else None}
+                for i, x in enumerate(b)]
+
+    def exam_trend(self, sid=None, cid=None, weeks=13):
+        """Average exam score per week for the last ~3 months: one student, or a whole class."""
+        since = time.time() - weeks * self.WEEK
+        if sid:
+            rows = self.q("SELECT finished ts, score v FROM exams WHERE student_id=? AND finished>=?", (sid, since))
+        else:
+            rows = self.q("SELECT e.finished ts, e.score v FROM exams e JOIN students s ON s.id=e.student_id "
+                          "WHERE s.class_id=? AND e.finished>=?", (cid, since))
+        return self._buckets(rows, weeks, "avg")
+
+    def practice_trend(self, cid, weeks=13):
+        """Class practice accuracy per week (exam attempts excluded)."""
+        since = time.time() - weeks * self.WEEK
+        rows = self.q("SELECT a.ts ts, a.correct v FROM attempts a JOIN students s ON s.id=a.student_id "
+                      "WHERE s.class_id=? AND a.mode!='exam' AND a.ts>=?", (cid, since))
+        return self._buckets(rows, weeks, "acc")
+
     def class_overview(self, cid):
         rows = self.q("""SELECT s.id, s.name, s.last_seen,
               (SELECT COUNT(*) FROM attempts a WHERE a.student_id=s.id AND a.mode!='exam') AS n,

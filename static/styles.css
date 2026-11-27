@@ -348,3 +348,15 @@ body { background: var(--bg); }
 .topic { display: flex; align-items: center; gap: .6rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
 .lvls { display: flex; gap: .3rem; }
 .lvls .btn { min-height: 36px; min-width: 36px; padding: .3rem .6rem; }
+
+/* trend charts + topic grid */
+.trend { margin-top: 1rem; }
+.tc { width: 100%; height: auto; display: block; margin-top: .4rem; }
+.tc-grid { stroke: var(--line); stroke-width: 1; }
+.tc-lbl { fill: var(--muted); font-size: 11px; }
+.tc-s polyline { stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.tc-s.me polyline { stroke: var(--accent); } .tc-s.me circle { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.tc-s.cls polyline { stroke: var(--c-quantity); stroke-dasharray: 6 5; } .tc-s.cls circle { fill: var(--c-quantity); stroke: var(--card); stroke-width: 2; }
+.tc-legend { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .85rem; color: var(--muted); margin-top: .3rem; }
+.tc-key i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: .4rem; vertical-align: middle; background: var(--accent); }
+.tc-key.cls i { background: var(--c-quantity); }

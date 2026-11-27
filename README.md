@@ -31,8 +31,8 @@ PISA-style maths practice for grades 7–9 in **Қазақша, Русский a
 
 | | |
 |---|---|
-| **Students** | Home page with a daily goal, accuracy, streak and a 7-day chart; adaptive practice (a per-area ability estimate aims for ~70 % success) or any of the 25 topics at levels 1–3 by choice, spaced repetition of mistakes (after 1, 3 and 7 days, same numbers), a 30-minute mock exam without hints with an unofficial 1–6 level (**not a PISA score**), progress, textbook search with "book, page" references, a projector mode and a button to report wrong or unclear text. |
-| **Teachers** | Class code and PIN; per student accuracy, skills and typical mistakes; most common mistakes of the whole class; **assignments** (topic, number of problems, due date) with completion tracking; **own problems**; **AI problem maker** (below); class textbooks; PIN reset; data export and deletion. |
+| **Students** | Home page with a daily goal, accuracy, a 7-day chart and a 3-month exam-score graph (your weekly average against the class average); adaptive practice (a per-area ability estimate aims for ~70 % success) or any of the 25 topics at levels 1–3 by choice, spaced repetition of mistakes (after 1, 3 and 7 days, same numbers), a 30-minute mock exam without hints with an unofficial 1–6 level (**not a PISA score**), progress, textbook search with "book, page" references, a projector mode and a button to report wrong or unclear text. |
+| **Teachers** | Class code and PIN; a 3-month chart of the class's weekly exam average and practice accuracy; per student accuracy, skills and typical mistakes; most common mistakes of the whole class; **assignments** (topic, number of problems, due date) with completion tracking; **own problems**; **AI problem maker** (below); class textbooks; PIN reset; data export and deletion. |
 | **Administrators** | Model settings, several AI servers with load balancing, server status page, school library, daily backups (also to a USB folder), usage CSV, reports of wrong text. |
 | **Textbooks (RAG)** | PDF, EPUB, TXT, MD; keyword search (BM25) plus embeddings when a model is set. Open-licence demo library in `textbooks-demo/`. Official textbooks are not included for copyright reasons. |
 | **Safety** | Self-harm wording never reaches the model; the student sees a message with the 111 helpline. An "AI can make mistakes" notice is always visible. |
@@ -78,7 +78,7 @@ Hosting on a laptop behind a free tunnel, and on Hugging Face, is described in [
 
 ## Development
 ```
-python -m unittest discover -s tests          # 84 tests
+python -m unittest discover -s tests          # 85 tests
 ```
 ```
 server.py              entry point

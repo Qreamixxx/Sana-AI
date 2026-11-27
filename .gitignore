@@ -50,3 +50,6 @@ textbooks-download-log.txt
 textbooks-download-log2.txt
 ocr-check.txt
 fetch-open-log.txt
+
+# demo data from tools/seed_demo.py
+data-demo/

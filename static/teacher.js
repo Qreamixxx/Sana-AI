@@ -1,6 +1,6 @@
 import { api, ApiError, ssePost } from './api.js';
 import { t, getLang } from './i18n.js';
-import { $, $$, esc, main, ago, pct, band, CATS, CAT_ICON, goto } from './ui.js';
+import { $, $$, esc, main, ago, pct, band, CATS, CAT_ICON, goto, trendChart } from './ui.js';
 
 export function renderTeacherLogin(app) {
   main().innerHTML = `
@@ -30,6 +30,11 @@ export async function renderTeacher(app) {
   main().innerHTML = `
     <section class="card"><div class="row"><h1 class="grow">${esc(d.class.name)}</h1><button class="btn" id="out">${t('logout')}</button></div>
       <p>${t('shareCode')} <span class="code-big">${esc(d.class.code)}</span></p></section>
+    <section class="card trend" style="margin-top:1rem"><h3>📈 ${t('classTrend')}</h3>
+      ${d.exam_trend.some((w) => w.avg != null) || d.practice_trend.some((w) => w.acc != null)
+        ? trendChart([{ name: t('examAvg'), vals: d.exam_trend.map((w) => w.avg), cls: 'me' }, { name: t('practiceAcc'), vals: d.practice_trend.map((w) => w.acc), cls: 'cls' }], d.exam_trend.map((w) => w.start), getLang())
+        : `<p class="muted">${t('noTrendYet')}</p>`}
+    </section>
     <section class="card" style="margin-top:1rem"><div class="tablewrap">${d.students.length ? `<table class="tbl">
       <tr><th>${t('student')}</th><th>${t('done')}</th><th>${t('accuracy')}</th><th>${t('skills')}</th><th>${t('slips')}</th><th>${t('lastSeen')}</th><th>${t('actions')}</th></tr>
       ${d.students.map((s) => `<tr>

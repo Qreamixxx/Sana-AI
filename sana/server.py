@@ -526,6 +526,8 @@ def make_handler(app: App):
             prog["assignments"] = app.db.assignments_for_student(st["id"], st["class_id"]) if st["class_id"] else []
             prog["misconceptions"] = [{**m, "text": P.misconception_text(m["wrong_id"], st["lang"])} for m in prog["misconceptions"]]
             prog["exams"] = app.db.q("SELECT id,finished,theta,score FROM exams WHERE student_id=? AND finished IS NOT NULL ORDER BY finished DESC LIMIT 10", (st["id"],))
+            prog["exam_trend"] = app.db.exam_trend(sid=st["id"])
+            prog["class_exam_trend"] = app.db.exam_trend(cid=st["class_id"]) if st["class_id"] else None
             self.send_json(prog)
 
         # ================= exam
@@ -763,7 +765,8 @@ def make_handler(app: App):
             catalog = app.catalog(lg)
             self.send_json({"class": {"name": c["name"], "code": c["code"]}, "students": rows,
                             "ratings": app.db.rating_summary(), "mistakes": mistakes, "catalog": catalog,
-                            "custom": app.db.custom_list(c["id"]), "assignments": app.db.assignments_overview(c["id"])})
+                            "custom": app.db.custom_list(c["id"]), "assignments": app.db.assignments_overview(c["id"]),
+                            "exam_trend": app.db.exam_trend(cid=c["id"]), "practice_trend": app.db.practice_trend(c["id"])})
 
         def h_teacher_custom_save(self, q):
             s = self.need("teacher")

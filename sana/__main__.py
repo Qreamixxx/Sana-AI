@@ -7,6 +7,11 @@ from .server import App, ROOT, serve, setup_logging
 
 
 def main(argv=None):
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args and args[0] == "--extract-worker":      # the packaged .exe runs itself as the PDF reader
+        sys.argv = ["extract_worker"] + args[1:]
+        from . import extract_worker
+        return extract_worker.main()
     # A path such as "Órleu" can't be printed in a Windows code page (cp1251) when output is redirected:
     # never crash on console output, just replace the character.
     for stream in (sys.stdout, sys.stderr):
@@ -31,6 +36,11 @@ def main(argv=None):
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args(argv)
 
+    # Nothing in the default library yet: fall back to the small open-licence demo texts (Wikipedia, CC BY-SA)
+    tb, demo = Path(a.textbooks), ROOT / "textbooks-demo"
+    if demo.is_dir() and not any(p.suffix.lower() in (".pdf", ".epub", ".txt", ".md") and p.name.lower() != "readme.txt"
+                                 for p in (tb.iterdir() if tb.is_dir() else [])):
+        a.textbooks = str(demo)
     data = Path(a.data)
     setup_logging(data, a.verbose)
     https = bool(a.https_cert and a.https_key)

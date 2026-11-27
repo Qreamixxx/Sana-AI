@@ -14,16 +14,26 @@ export async function renderPractice(app) {
       <aside class="card tutor"><h3>🤖 ${t('tutorTitle')} <span class="dot" id="aidot"></span></h3>
         <div class="chat" id="chat"></div>
         <form class="chat-input" id="cf"><input id="q" maxlength="400" placeholder="${esc(t('askTutor'))}" autocomplete="off"/><button class="btn primary" id="send">${t('send')}</button></form>
+        <p class="small muted disclaimer">⚠ ${t('aiDisclaimer')}</p>
+        <div class="row tutor-tools"><button type="button" class="btn small-btn ghost" id="rep">🚩 ${t('reportText')}</button><button type="button" class="btn small-btn ghost" id="proj">🖥 ${t('projector')}</button></div>
       </aside>
     </div>`;
   addBubble('ai', t('tutorIntro'));
+  $('#proj').onclick = () => document.body.classList.toggle('proj');
+  $('#rep').onclick = async () => {
+    if (!S) return;
+    const note = prompt(t('reportAsk'));
+    if (note === null) return;
+    try { await api('tutor/rate', { rating: -1, token: S.token, note: 'REPORT ' + getLang() + ': ' + note.slice(0, 250) }); alert(t('reportSent')); } catch (e) { alert(e.message); }
+  };
   $('#cf').onsubmit = (e) => { e.preventDefault(); const q = $('#q').value.trim(); if (q && S) { $('#q').value = ''; ask('ask', q); } };
   await next(app);
 }
 
 async function next(app) {
   const body = { lang: getLang() };
-  if (app.focus) { body.category = app.focus; }
+  if (app.assignment) { body.assignment_id = app.assignment; app.assignment = null; }
+  else if (app.focus) { body.category = app.focus; }
   try {
     const r = await api('practice/next', body);
     S = { token: r.token, k: 0, n: r.n_items, items: { 0: r.problem }, done: {}, review: r.review, hints: 0, t0: Date.now(), history: [] };

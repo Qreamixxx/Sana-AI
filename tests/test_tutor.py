@@ -154,5 +154,34 @@ class CloudTests(unittest.TestCase):
             list(m.stream([{"role": "user", "content": "x"}]))
 
 
+class ArithmeticCheckTests(unittest.TestCase):
+    def test_flags_wrong_and_accepts_right(self):
+        self.assertTrue(T.wrong_arithmetic("First 12 × 4 = 46, then compare."))
+        self.assertTrue(T.wrong_arithmetic("7 + 8 = 16"))
+        self.assertFalse(T.wrong_arithmetic("12 × 4 = 48 and 10 / 4 = 2,5 and 1/3 = 0.33"))
+        self.assertFalse(T.wrong_arithmetic("2 + 3 = 5 + 1 is not a claim we check"))
+        self.assertFalse(T.wrong_arithmetic("Version 2024-05 = new"))
+
+    def test_stream_replaced_by_hint(self):
+        p = mk({"type": "number", "value": 12.5, "tol": 0.01, "unit": ""})
+        out = run(p, ["Compute 6 × 7 = ", "43 first."])
+        self.assertEqual(out[-1][0], "badmath")
+        self.assertEqual(run(p, ["Compute 6 × 7 = 42 first."])[-1][0], "done")
+
+
+class BackendBalanceTests(unittest.TestCase):
+    def test_least_busy_and_failover(self):
+        m = L.LLM()
+        m.update(llm_url="http://10.0.0.1:11434", extra_urls="10.0.0.2:11434, 10.0.0.2:11434\n10.0.0.3")
+        self.assertEqual(len(m.backends()), 3)
+        a = m.pick_backend(); b = m.pick_backend(); c = m.pick_backend()
+        self.assertEqual(len({a, b, c}), 3)
+        m.release_backend(b, failed=True)           # b goes down for a while
+        m.release_backend(a); m.release_backend(c)
+        self.assertNotEqual(m.pick_backend(), b)
+        self.assertEqual(m.public()["backends"], 3)
+        self.assertEqual(m._slots(), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

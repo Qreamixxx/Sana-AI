@@ -293,6 +293,32 @@ def answer_text(p):
     return f"{fmt(a['value'], L, 3)}{' ' + a['unit'] if a['unit'] else ''}"
 
 
+# ---------------------------------------------------------------- teacher-written problems
+def is_custom(tpl):
+    return str(tpl).startswith("custom:")
+
+
+def custom_id(tpl):
+    return int(str(tpl).split(":", 1)[1])
+
+
+def category_of(tpl, db=None):
+    if is_custom(tpl):
+        row = db.custom_get(custom_id(tpl)) if db else None
+        return row["category"] if row else "quantity"
+    return TEMPLATES[tpl]["category"]
+
+
+def custom_problem(row, lang):
+    """A problem a teacher typed in: one fixed text for everybody, one numeric answer."""
+    v = float(row["answer"])
+    sol = (row["solution"] or "").strip()
+    return {"tpl": f"custom:{row['id']}", "category": row["category"], "level": 2, "lang": lang, "seed": 0, "k": 0,
+            "n_items": 1, "title": row["title"], "context": row["context"], "visual": None, "data_text": "",
+            "question": row["question"], "answer": num(v, max(0.01, abs(v) * 0.0005), row["unit"] or ""),
+            "steps": [sol] if sol else [], "wrong": [], "hint": row["hint"] or "", "topic": row["title"]}
+
+
 # ---------------------------------------------------------------- generate
 def _rng(tpl, level, seed):
     h = hashlib.sha256(f"{tpl}|{level}|{seed}".encode()).hexdigest()

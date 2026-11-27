@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 
 DEFAULTS = {"llm_url": "http://127.0.0.1:11434/v1", "api_key": "", "model": "", "embed_model": "bge-m3",
             "temperature": 0.3, "max_tokens": 500, "timeout": 180, "ctx_tokens": 4096,
-            "max_concurrent": 1, "max_queue": 6}
+            "max_concurrent": 1, "max_queue": 6, "extra_urls": ""}
 SCAN_PORTS = (11434, 1234, 8080, 8000, 5000, 5001, 8081)
 EMBED_NAME = re.compile(r"embed|bge|minilm|e5-|gte-|nomic|arctic|rerank", re.I)
 # LAN requests must NOT go through a system/corporate HTTP proxy.
@@ -116,7 +116,10 @@ class LLM:
             except (OSError, ValueError):
                 pass
         self.cfg["llm_url"] = normalize_url(self.cfg["llm_url"])
-        self._sem = threading.Semaphore(max(1, int(self.cfg["max_concurrent"])))
+        self.cfg["extra_urls"] = self._clean_extra(self.cfg["extra_urls"])
+        self._load = {}    # url -> requests in flight
+        self._down = {}    # url -> time until which it is skipped
+        self._sem = threading.Semaphore(self._slots())
 
     def __getitem__(self, k):
         return self.cfg[k]
@@ -125,11 +128,66 @@ class LLM:
         with self.lock:
             for k, v in kw.items():
                 if k in DEFAULTS and v is not None:
-                    self.cfg[k] = normalize_url(v) if k == "llm_url" else type(DEFAULTS[k])(v)
+                    if k == "llm_url":
+                        self.cfg[k] = normalize_url(v)
+                    elif k == "extra_urls":
+                        self.cfg[k] = self._clean_extra(v)
+                    else:
+                        self.cfg[k] = type(DEFAULTS[k])(v)
             self._model = None
             self._embed["checked"] = 0
-            self._sem = threading.Semaphore(max(1, int(self.cfg["max_concurrent"])))
+            self._down.clear()
+            self._sem = threading.Semaphore(self._slots())
             self.save()
+
+    @staticmethod
+    def _clean_extra(v):
+        """Extra AI servers (same model): comma/newline separated, normalised, no duplicates."""
+        out = []
+        for part in re.split(r"[,\n;]+", v or ""):
+            part = part.strip()
+            if part:
+                u = normalize_url(part)
+                if u not in out:
+                    out.append(u)
+        return ",".join(out)
+
+    def backends(self):
+        main = self.cfg["llm_url"]
+        return [main] + [u for u in self.cfg["extra_urls"].split(",") if u and u != main]
+
+    def _slots(self):
+        return max(1, int(self.cfg["max_concurrent"])) * len(self.backends())
+
+    def pick_backend(self, skip=()):
+        """Least-busy backend that is not marked down; None if all are skipped."""
+        now = time.time()
+        with self.lock:
+            live = [u for u in self.backends() if u not in skip and self._down.get(u, 0) <= now]
+            if not live:
+                live = [u for u in self.backends() if u not in skip]   # all marked down: try anyway
+            if not live:
+                return None
+            u = min(live, key=lambda b: self._load.get(b, 0))
+            self._load[u] = self._load.get(u, 0) + 1
+            return u
+
+    def release_backend(self, u, failed=False):
+        with self.lock:
+            self._load[u] = max(0, self._load.get(u, 1) - 1)
+            if failed:
+                self._down[u] = time.time() + 30
+
+    def backend_status(self):
+        out = []
+        for u in self.backends():
+            try:
+                self.models(base=u, timeout=3)
+                ok = True
+            except Exception:
+                ok = False
+            out.append({"url": u, "ok": ok, "busy": self._load.get(u, 0)})
+        return out
 
     def save(self):
         if not self.path:
@@ -143,6 +201,7 @@ class LLM:
     def public(self):
         c = dict(self.cfg)
         c["api_key"] = bool(c["api_key"])
+        c["backends"] = len(self.backends())
         return c
 
     # ---------------- raw HTTP
@@ -273,17 +332,33 @@ class LLM:
                    "temperature": self.cfg["temperature"], "max_tokens": max_tokens or self.cfg["max_tokens"]}
         if self.is_ollama():   # Ollama-only field; cloud APIs may reject unknown fields
             payload["options"] = {"num_ctx": int(self.cfg["ctx_tokens"])}
-        try:
-            up = self.request("/chat/completions", payload)
-        except Exception as e:
-            raise LLMError(self.explain(e))
-        with up:
+        tried, err = [], None
+        while True:
+            base = self.pick_backend(skip=tried)
+            if base is None:
+                raise LLMError(err or NO_MODEL)
+            tried.append(base)
             try:
-                yield from self._read_sse(up)
-            except LLMError:
-                raise
-            except Exception as e:   # connection dropped or timed out mid-stream
-                raise LLMError(self.explain(e))
+                up = self.request("/chat/completions", payload, base=base)
+            except Exception as e:
+                self.release_backend(base, failed=not isinstance(e, urllib.error.HTTPError))
+                err = self.explain(e)
+                if isinstance(e, urllib.error.HTTPError) or len(tried) >= len(self.backends()):
+                    raise LLMError(err)
+                continue   # this AI server is unreachable: fail over to the next one
+            break
+        failed = False
+        try:
+            with up:
+                try:
+                    yield from self._read_sse(up)
+                except LLMError:
+                    raise
+                except Exception as e:   # connection dropped or timed out mid-stream
+                    failed = True
+                    raise LLMError(self.explain(e))
+        finally:
+            self.release_backend(base, failed=failed)
 
     @staticmethod
     def _read_sse(up):

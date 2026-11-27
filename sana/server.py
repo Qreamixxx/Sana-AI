@@ -1,5 +1,5 @@
 """HTTP server: static files + JSON API. Standard library only."""
-import json, logging, logging.handlers, mimetypes, os, re, shutil, ssl, threading, time
+import csv, io, json, logging, logging.handlers, mimetypes, os, re, shutil, ssl, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -8,8 +8,10 @@ from . import __version__, practice as pr, problems as P, rag, security as sec, 
 from .db import DB
 from .llm import LLM, Busy, LLMError, lan_ip
 
-ROOT = Path(__file__).resolve().parent.parent
-STATIC = ROOT / "static"
+FROZEN = bool(getattr(sys, "frozen", False))   # built with PyInstaller (SanaAI.exe)
+# data/ and textbooks/ live next to the .exe; the bundled web files are unpacked to a temp folder
+ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+STATIC = (Path(getattr(sys, "_MEIPASS", ROOT)) / "static") if FROZEN else ROOT / "static"
 LANGS = ("en", "ru", "kk")
 MAX_BODY = 200_000
 MAX_UPLOAD = 80 * 1024 * 1024
@@ -78,7 +80,42 @@ class App:
         self.db.backup(str(dest))
         for old in sorted(d.glob("sana-*.db"))[:-7]:
             old.unlink(missing_ok=True)
+        self.db.set_meta("last_backup", str(time.time()))
+        self.copy_external(dest)
         return dest.name
+
+    def copy_external(self, src):
+        """Second copy on a USB stick / other disk (admin sets the folder). Failure must not break the main backup."""
+        ext = self.db.meta("backup_dir", "")
+        if not ext:
+            return False
+        try:
+            d = Path(ext)
+            if not d.is_dir():
+                raise OSError("folder not found")
+            shutil.copy2(src, d / Path(src).name)
+            for old in sorted(d.glob("sana-*.db"))[:-14]:
+                old.unlink(missing_ok=True)
+            self.db.set_meta("last_external", str(time.time()))
+            self.db.set_meta("external_error", "")
+            return True
+        except OSError as e:
+            self.db.set_meta("external_error", str(e)[:120])
+            return False
+
+    def status(self):
+        du = shutil.disk_usage(self.data)
+        ai = self.llm.backend_status()
+        lb = float(self.db.meta("last_backup", 0) or 0)
+        le = float(self.db.meta("last_external", 0) or 0)
+        return {"version": __version__, "uptime": int(time.time() - self.started),
+                "ai": {"ok": any(b["ok"] for b in ai), "servers": ai, "model": self.llm["model"], "queue": self.llm.queue_depth(),
+                       "max_queue": int(self.llm["max_queue"])},
+                "disk": {"free_gb": round(du.free / 1e9, 1), "total_gb": round(du.total / 1e9, 1)},
+                "db_mb": round((self.data / "sana.db").stat().st_size / 1e6, 2),
+                "students": self.db.student_count(), "max_students": self.max_students,
+                "backup": {"last": lb or None, "external_dir": self.db.meta("backup_dir", ""), "external_last": le or None,
+                           "external_error": self.db.meta("external_error", "")}}
 
     def maintenance_loop(self):
         last_backup = 0
@@ -376,8 +413,16 @@ def make_handler(app: App):
         def h_practice_next(self, q):
             s, st = self.student_ctx()
             d = self.json_body()
+            tpl, level = d.get("tpl"), int(d["level"]) if d.get("level") else None
+            if d.get("assignment_id"):       # the teacher's task for this class: fixes template and level
+                a = app.db.assignment(int(d["assignment_id"]))
+                if not a or a["class_id"] != st["class_id"]:
+                    raise ApiError(404, "No such assignment")
+                tpl, level = a["tpl"], a["level"]
+            elif tpl and P.is_custom(tpl):
+                raise ApiError(400, "Open teacher problems from the assignment list")
             try:
-                r = pr.new_problem(app.db, st["id"], self.lang(d, st), d.get("tpl"), int(d["level"]) if d.get("level") else None, d.get("category"))
+                r = pr.new_problem(app.db, st["id"], self.lang(d, st), tpl, level, d.get("category"), st["class_id"])
             except ValueError as e:
                 raise ApiError(400, str(e))
             r["due_reviews"] = app.db.review_count(st["id"])
@@ -427,6 +472,7 @@ def make_handler(app: App):
             prog = app.db.progress(st["id"])
             prog["skill"] = {c: {"theta": round(v[0], 2), "n": v[1]} for c, v in sk.items()}
             prog["due_reviews"] = app.db.review_count(st["id"])
+            prog["assignments"] = app.db.assignments_for_student(st["id"], st["class_id"]) if st["class_id"] else []
             prog["misconceptions"] = [{**m, "text": P.misconception_text(m["wrong_id"], st["lang"])} for m in prog["misconceptions"]]
             prog["exams"] = app.db.q("SELECT id,finished,theta,score FROM exams WHERE student_id=? AND finished IS NOT NULL ORDER BY finished DESC LIMIT 10", (st["id"],))
             self.send_json(prog)
@@ -500,6 +546,11 @@ def make_handler(app: App):
                         if kind == "text":
                             self.sse({"t": text})
                             shown = True
+                        elif kind == "badmath":
+                            self.sse({"replace": text})
+                            log.info("arithmetic check replaced reply tpl=%s", iss["tpl"])
+                            self.sse({"done": True, "checked": True})
+                            return
                         elif kind == "leak":
                             self.sse({"replace": text})
                             log.info("leak guard fired tpl=%s", iss["tpl"])
@@ -556,7 +607,7 @@ def make_handler(app: App):
             f = next((p for p in lib.files() if p.name == name), None)
             if not f:
                 raise ApiError(404, "not found")
-            ctype = {".pdf": "application/pdf"}.get(f.suffix.lower(), "text/plain; charset=utf-8")
+            ctype = {".pdf": "application/pdf", ".epub": "application/epub+zip"}.get(f.suffix.lower(), "text/plain; charset=utf-8")
             size = f.stat().st_size
             self.send_response(200)
             self.send_header("Content-Type", ctype)
@@ -590,12 +641,14 @@ def make_handler(app: App):
             lib = self.manageable((q.get("lib") or ["class"])[0])
             name = Path((q.get("name") or [""])[0]).name
             if Path(name).suffix.lower() not in rag.SUPPORTED:
-                raise ApiError(400, "Use a PDF, TXT or MD file")
+                raise ApiError(400, "Use a PDF, EPUB, TXT or MD file")
             raw = self.body(MAX_UPLOAD)
             if not raw:
                 raise ApiError(400, "Empty file")
             if Path(name).suffix.lower() == ".pdf" and not raw.startswith(b"%PDF"):
                 raise ApiError(400, "This does not look like a PDF")
+            if Path(name).suffix.lower() == ".epub" and not raw.startswith(b"PK"):
+                raise ApiError(400, "This does not look like an EPUB")
             safe = re.sub(r"[^\w .\-()]", "_", name)[:120]
             (lib.folder / (safe + ".part")).write_bytes(raw)
             os.replace(lib.folder / (safe + ".part"), lib.folder / safe)
@@ -650,11 +703,76 @@ def make_handler(app: App):
             s = self.need("teacher")
             c = app.db.class_by_id(s["class_id"])
             rows = app.db.class_overview(c["id"])
+            lg = (q.get("lang") or ["en"])[0]
+            lg = lg if lg in LANGS else "en"
             for r in rows:
                 r["skill"] = {k: round(v[0], 2) for k, v in r["skill"].items()}
-                r["misconceptions"] = [{**m, "text": P.misconception_text(m["wrong_id"], "en")} for m in r["misconceptions"]]
+                r["misconceptions"] = [{**m, "text": P.misconception_text(m["wrong_id"], lg)} for m in r["misconceptions"]]
+            mistakes = [{**m, "text": P.misconception_text(m["wrong_id"], lg)} for m in app.db.class_mistakes(c["id"])]
+            catalog = [{"tpl": k, "category": v["category"], "levels": list(v["levels"]),
+                        "title": P.generate(k, v["levels"][0], lg, 1)["title"]} for k, v in P.TEMPLATES.items()]
             self.send_json({"class": {"name": c["name"], "code": c["code"]}, "students": rows,
-                            "ratings": app.db.rating_summary()})
+                            "ratings": app.db.rating_summary(), "mistakes": mistakes, "catalog": catalog,
+                            "custom": app.db.custom_list(c["id"]), "assignments": app.db.assignments_overview(c["id"])})
+
+        def h_teacher_custom_save(self, q):
+            s = self.need("teacher")
+            d = self.json_body()
+            self.throttle("custom", 60, 3600)
+            title, question = T.sanitize(d.get("title"), 120), T.sanitize(d.get("question"), 600)
+            if len(title) < 2 or len(question) < 3:
+                raise ApiError(400, "Write a title and a question")
+            try:
+                ans = P.parse_number(str(d.get("answer", "")))
+            except Exception:
+                ans = []
+            if not ans:
+                raise ApiError(400, "The answer must be a number")
+            cat = d.get("category") if d.get("category") in P.CATEGORIES else "quantity"
+            f = {"category": cat, "title": title, "context": T.sanitize(d.get("context"), 1500), "question": question,
+                 "answer": ans[0], "unit": T.sanitize(d.get("unit"), 20), "solution": T.sanitize(d.get("solution"), 800),
+                 "hint": T.sanitize(d.get("hint"), 300)}
+            try:
+                cid = app.db.custom_save(s["class_id"], f, int(d["id"]) if d.get("id") else None)
+            except ValueError as e:
+                raise ApiError(400, str(e))
+            if not cid:
+                raise ApiError(404, "No such problem")
+            self.send_json({"ok": True, "id": cid})
+
+        def h_teacher_custom_delete(self, q):
+            s = self.need("teacher")
+            if not app.db.custom_delete(s["class_id"], int(self.json_body().get("id") or 0)):
+                raise ApiError(404, "No such problem")
+            self.send_json({"ok": True})
+
+        def h_teacher_assign(self, q):
+            s = self.need("teacher")
+            d = self.json_body()
+            tpl = str(d.get("tpl", ""))
+            if P.is_custom(tpl):
+                row = app.db.custom_get(P.custom_id(tpl))
+                if not row or row["class_id"] != s["class_id"]:
+                    raise ApiError(404, "No such problem")
+                level, title = 2, row["title"]
+            elif tpl in P.TEMPLATES:
+                level = P.nearest_level(tpl, int(d.get("level") or 2))
+                title = P.generate(tpl, level, "en", 1)["title"]
+            else:
+                raise ApiError(400, "Unknown template")
+            title = T.sanitize(d.get("title"), 80) or title
+            count = 1 if P.is_custom(tpl) else max(1, min(20, int(d.get("count") or 3)))
+            due = None
+            if d.get("due_days") not in (None, ""):
+                due = time.time() + max(0, min(120, float(d["due_days"]))) * 86400
+            aid = app.db.assignment_add(s["class_id"], title, tpl, level, count, due)
+            self.send_json({"ok": True, "id": aid})
+
+        def h_teacher_unassign(self, q):
+            s = self.need("teacher")
+            if not app.db.assignment_delete(s["class_id"], int(self.json_body().get("id") or 0)):
+                raise ApiError(404, "No such assignment")
+            self.send_json({"ok": True})
 
         def teacher_student(self, d):
             s = self.need("teacher", "admin")
@@ -730,7 +848,7 @@ def make_handler(app: App):
             self.need("admin")
             d = self.json_body()
             try:
-                kw = {k: d[k] for k in ("llm_url", "model", "embed_model", "temperature", "max_tokens", "ctx_tokens", "max_concurrent", "timeout") if k in d}
+                kw = {k: d[k] for k in ("llm_url", "model", "embed_model", "temperature", "max_tokens", "ctx_tokens", "max_concurrent", "timeout", "extra_urls") if k in d}
                 if d.get("api_key") is not None and d.get("api_key") != "":
                     kw["api_key"] = d["api_key"]
                 if d.get("clear_key"):
@@ -774,6 +892,40 @@ def make_handler(app: App):
             self.need("admin")
             self.send_json({"ok": True, "file": app.backup()})
 
+        def h_admin_status(self, q):
+            self.need("admin")
+            self.send_json(app.status())
+
+        def h_admin_backup_dir(self, q):
+            self.need("admin")
+            path = str(self.json_body().get("path", "")).strip()
+            if path and not Path(path).is_dir():
+                raise ApiError(400, "That folder does not exist on the server PC")
+            app.db.set_meta("backup_dir", path)
+            self.send_json({"ok": True, "copied": app.copy_external(app.data / "backups" / app.backup()) if path else False})
+
+        def h_admin_usage(self, q):
+            self.need("admin")
+            days = max(1, min(365, int((q.get("days") or ["30"])[0] or 30)))
+            rows = app.db.usage_rows(days)
+            cols = ["class", "students", "active_students", "attempts", "correct_pct", "hints_used", "minutes"]
+            out = io.StringIO()
+            w = csv.writer(out)
+            w.writerow(cols)
+            for r in rows:
+                w.writerow([r[c] for c in cols])
+            body = ("\ufeff" + out.getvalue()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="sana-usage-{days}d.csv"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def h_admin_reports(self, q):
+            self.need("admin")
+            self.send_json({"reports": app.db.reports()})
+
         def h_admin_password(self, q):
             self.need("admin")
             pw = str(self.json_body().get("password", ""))
@@ -793,7 +945,7 @@ def make_handler(app: App):
 
 
 GET_ROUTES = {"state", "progress", "books", "books/file", "teacher/overview", "teacher/export", "admin/config",
-              "admin/scan", "admin/classes", "health"}
+              "admin/scan", "admin/classes", "health", "admin/status", "admin/usage", "admin/reports"}
 # routes that read but need a body are POST: keep their names out of GET_ROUTES
 GET_ROUTES -= {"admin/scan"}      # scanning probes the network: POST only (CSRF-protected), never a link
 

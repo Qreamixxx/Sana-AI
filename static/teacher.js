@@ -1,5 +1,5 @@
 import { api, ApiError } from './api.js';
-import { t } from './i18n.js';
+import { t, getLang } from './i18n.js';
 import { $, $$, esc, main, ago, pct, band, CATS, CAT_ICON, goto } from './ui.js';
 
 export function renderTeacherLogin(app) {
@@ -26,7 +26,7 @@ export function renderTeacherLogin(app) {
 }
 
 export async function renderTeacher(app) {
-  const d = await api('teacher/overview');
+  const d = await api('teacher/overview?lang=' + getLang());
   main().innerHTML = `
     <section class="card"><div class="row"><h1 class="grow">${esc(d.class.name)}</h1><button class="btn" id="out">${t('logout')}</button></div>
       <p>${t('shareCode')} <span class="code-big">${esc(d.class.code)}</span></p></section>
@@ -41,10 +41,51 @@ export async function renderTeacher(app) {
         <td class="nowrap"><button class="btn small-btn" data-pin="${s.id}">${t('resetPin')}</button>
           <a class="btn small-btn" href="/api/teacher/export?id=${s.id}">${t('exportData')}</a>
           <button class="btn small-btn danger" data-del="${s.id}">✕</button></td></tr>`).join('')}</table>` : `<p class="muted">${t('noStudents')}</p>`}</div></section>
+    ${d.mistakes.length ? `<section class="card" style="margin-top:1rem"><h3>${t('classMistakes')}</h3><ul class="plain">${d.mistakes.map((m) => `<li>${esc(m.text || m.wrong_id)} <span class="muted small">×${m.n} · ${m.kids} ${t('pupils')}</span></li>`).join('')}</ul></section>` : ''}
+    <section class="card stack" style="margin-top:1rem"><h3>${t('assignTitle')}</h3>
+      ${d.assignments.length ? `<ul class="plain">${d.assignments.map((a) => `<li class="row"><span class="grow"><b>${esc(a.title)}</b> <span class="muted small">×${a.count}${a.due ? ' · ' + new Date(a.due * 1000).toLocaleDateString() : ''} · ${t('finishedOf', { a: a.finished, b: a.students })}</span></span><button class="btn small-btn danger" data-unas="${a.id}">✕</button></li>`).join('')}</ul>` : ''}
+      <form id="asf" class="stack"><h4>${t('assignNew')}</h4>
+        <div class="grid2"><label>${t('topicSel')}<select id="atpl">${d.catalog.map((c) => `<option value="${c.tpl}" data-lv="${c.levels.join(',')}">${t(c.category)} — ${esc(c.title)}</option>`).concat(d.custom.map((c) => `<option value="custom:${c.id}" data-lv="2">★ ${esc(c.title)}</option>`)).join('')}</select></label>
+        <label>${t('levelL')}<select id="alv"></select></label></div>
+        <div class="grid2"><label>${t('countL')}<input id="acount" type="number" min="1" max="20" value="3"/></label>
+        <label>${t('dueDays')}<input id="adue" type="number" min="0" max="120"/></label></div>
+        <p id="asm" class="small err-text"></p><button class="btn primary">${t('assignBtn')}</button></form></section>
+    <section class="card stack" style="margin-top:1rem"><h3>${t('myProblems')}</h3>
+      ${d.custom.length ? `<ul class="plain">${d.custom.map((c) => `<li class="row"><span class="grow"><b>${esc(c.title)}</b> <span class="muted small">${esc(c.question).slice(0, 60)} → ${c.answer} ${esc(c.unit || '')}</span></span><button class="btn small-btn" data-ced="${c.id}">${t('edit')}</button> <button class="btn small-btn danger" data-cdel="${c.id}">✕</button></li>`).join('')}</ul>` : ''}
+      <form id="cpf" class="stack"><h4 id="cph">${t('newProblem')}</h4><input type="hidden" id="cid"/>
+        <label>${t('pTitle')}<input id="ct" maxlength="120" required/></label>
+        <label>${t('pContext')}<textarea id="cc" rows="3" maxlength="1500"></textarea></label>
+        <label>${t('pQuestion')}<textarea id="cq" rows="2" maxlength="600" required></textarea></label>
+        <div class="grid2"><label>${t('pAnswer')}<input id="ca" inputmode="decimal" required/></label><label>${t('pUnit')}<input id="cu" maxlength="20"/></label></div>
+        <label>${t('pHint')}<input id="ch" maxlength="300"/></label>
+        <label>${t('pSolution')}<textarea id="cs" rows="2" maxlength="800"></textarea></label>
+        <label>${t('topicSel')}<select id="ccat">${CATS.map((c) => `<option value="${c}">${t(c)}</option>`).join('')}</select></label>
+        <p id="cpm" class="small err-text"></p><button class="btn primary">${t('save')}</button></form></section>
     <section class="card stack" style="margin-top:1rem"><h3>${t('changeTeacherPin')}</h3>
       <form class="row" id="tp"><input id="np" type="password" inputmode="numeric" maxlength="8" pattern="\\d{4,8}" placeholder="${esc(t('newPin'))}" required/><button class="btn">${t('save')}</button></form></section>
     ${d.ratings.length ? `<section class="card" style="margin-top:1rem"><h3>${t('tutorFeedback')}</h3><p>👍 ${d.ratings.reduce((a, r) => a + (r.up || 0), 0)} · 👎 ${d.ratings.reduce((a, r) => a + (r.down || 0), 0)}</p></section>` : ''}
     <p class="small center"><a href="#/books">📚 ${t('books')}</a></p>`;
+  const fillLv = () => { const o = $('#atpl').selectedOptions[0]; $('#alv').innerHTML = o.dataset.lv.split(',').map((l) => `<option>${l}</option>`).join(''); $('#acount').disabled = o.value.startsWith('custom:'); };
+  $('#atpl').onchange = fillLv; fillLv();
+  $('#asf').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api('teacher/assign', { tpl: $('#atpl').value, level: Number($('#alv').value), count: Number($('#acount').value), due_days: $('#adue').value }); renderTeacher(app); }
+    catch (err) { $('#asm').textContent = err.message; }
+  };
+  $$('[data-unas]').forEach((b) => (b.onclick = async () => { await api('teacher/unassign', { id: Number(b.dataset.unas) }); renderTeacher(app); }));
+  $('#cpf').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api('teacher/custom_save', { id: $('#cid').value || undefined, title: $('#ct').value, context: $('#cc').value, question: $('#cq').value, answer: $('#ca').value, unit: $('#cu').value, hint: $('#ch').value, solution: $('#cs').value, category: $('#ccat').value });
+      renderTeacher(app);
+    } catch (err) { $('#cpm').textContent = err.message; }
+  };
+  $$('[data-ced]').forEach((b) => (b.onclick = () => {
+    const c = d.custom.find((x) => x.id === Number(b.dataset.ced));
+    $('#cid').value = c.id; $('#ct').value = c.title; $('#cc').value = c.context; $('#cq').value = c.question; $('#ca').value = c.answer; $('#cu').value = c.unit || '';
+    $('#ch').value = c.hint || ''; $('#cs').value = c.solution || ''; $('#ccat').value = c.category; $('#cph').scrollIntoView();
+  }));
+  $$('[data-cdel]').forEach((b) => (b.onclick = async () => { if (confirm(t('confirmDel'))) { await api('teacher/custom_delete', { id: Number(b.dataset.cdel) }); renderTeacher(app); } }));
   $('#out').onclick = async () => { await api('logout', {}); await app.refresh(); goto('#/'); };
   $$('[data-pin]').forEach((b) => (b.onclick = async () => {
     const pin = prompt(t('newPin') + ' (' + t('resetPin') + ')'); if (pin === null) return;

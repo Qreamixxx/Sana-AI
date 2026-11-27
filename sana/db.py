@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS review(student_id INTEGER, tpl TEXT, level INTEGER, s
 CREATE TABLE IF NOT EXISTS exams(
   id INTEGER PRIMARY KEY, student_id INTEGER, started REAL, ends REAL, items TEXT, finished REAL, theta REAL, score REAL);
 CREATE TABLE IF NOT EXISTS ratings(id INTEGER PRIMARY KEY, student_id INTEGER, ts REAL, rating INTEGER, tpl TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS custom_problems(
+  id INTEGER PRIMARY KEY, class_id INTEGER NOT NULL, created REAL, category TEXT, title TEXT, context TEXT, question TEXT,
+  answer REAL, unit TEXT, solution TEXT, hint TEXT);
+CREATE TABLE IF NOT EXISTS assignments(
+  id INTEGER PRIMARY KEY, class_id INTEGER NOT NULL, created REAL, title TEXT, tpl TEXT, level INTEGER, count INTEGER, due REAL);
 CREATE TABLE IF NOT EXISTS lockouts(key TEXT PRIMARY KEY, strikes INTEGER, fails INTEGER, until REAL);
 """
 
@@ -153,6 +158,8 @@ class DB:
     def delete_class(self, cid):
         for s in self.q("SELECT id FROM students WHERE class_id=?", (cid,)):
             self.delete_student(s["id"])
+        for t in ("custom_problems", "assignments"):
+            self.x(f"DELETE FROM {t} WHERE class_id=?", (cid,))
         self.x("DELETE FROM classes WHERE id=?", (cid,))
         self.x("DELETE FROM sessions WHERE class_id=? AND role='teacher'", (cid,))
 
@@ -212,7 +219,7 @@ class DB:
     # ---------- attempts / skill / review
     def log_attempt(self, sid, iss, k, correct, raw, ms, wrong_id, hints):
         from . import problems as P
-        cat = P.TEMPLATES[iss["tpl"]]["category"]
+        cat = P.category_of(iss["tpl"], self)
         self.x("INSERT INTO attempts(student_id,ts,tpl,level,seed,k,lang,category,correct,raw,hints,ms,wrong_id,mode,exam_id) "
                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                (sid, time.time(), iss["tpl"], iss["level"], iss["seed"], k, iss["lang"], cat, int(correct), (raw or "")[:200],
@@ -263,6 +270,74 @@ class DB:
             r["exams"] = self.q("SELECT id,finished,theta,score FROM exams WHERE student_id=? AND finished IS NOT NULL ORDER BY finished DESC LIMIT 3", (r["id"],))
         return rows
 
+    # ---------- teacher-written problems and assignments
+    MAX_CUSTOM = 100
+
+    def custom_get(self, cid):
+        return self.one("SELECT * FROM custom_problems WHERE id=?", (cid,))
+
+    def custom_list(self, class_id):
+        return self.q("SELECT * FROM custom_problems WHERE class_id=? ORDER BY id DESC", (class_id,))
+
+    def custom_save(self, class_id, f, cid=None):
+        vals = (f["category"], f["title"], f["context"], f["question"], f["answer"], f["unit"], f["solution"], f["hint"])
+        if cid:
+            row = self.custom_get(cid)
+            if not row or row["class_id"] != class_id:
+                return None
+            self.x("UPDATE custom_problems SET category=?,title=?,context=?,question=?,answer=?,unit=?,solution=?,hint=? WHERE id=?", (*vals, cid))
+            return cid
+        if len(self.custom_list(class_id)) >= self.MAX_CUSTOM:
+            raise ValueError("Too many own problems in this class")
+        return self.x("INSERT INTO custom_problems(class_id,created,category,title,context,question,answer,unit,solution,hint) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (class_id, time.time(), *vals))
+
+    def custom_delete(self, class_id, cid):
+        row = self.custom_get(cid)
+        if not row or row["class_id"] != class_id:
+            return False
+        self.x("DELETE FROM assignments WHERE class_id=? AND tpl=?", (class_id, f"custom:{cid}"))
+        self.x("DELETE FROM custom_problems WHERE id=?", (cid,))
+        return True
+
+    def assignment_add(self, class_id, title, tpl, level, count, due):
+        return self.x("INSERT INTO assignments(class_id,created,title,tpl,level,count,due) VALUES(?,?,?,?,?,?,?)",
+                      (class_id, time.time(), title, tpl, level, count, due))
+
+    def assignment(self, aid):
+        return self.one("SELECT * FROM assignments WHERE id=?", (aid,))
+
+    def assignment_delete(self, class_id, aid):
+        a = self.assignment(aid)
+        if not a or a["class_id"] != class_id:
+            return False
+        self.x("DELETE FROM assignments WHERE id=?", (aid,))
+        return True
+
+    def solved_count(self, sid, a):
+        return self.one("SELECT COUNT(*) n FROM issued WHERE student_id=? AND tpl=? AND created>=? AND solved=1 AND mode='practice'",
+                        (sid, a["tpl"], a["created"]))["n"]
+
+    def assignments_for_student(self, sid, class_id):
+        out = []
+        for a in self.q("SELECT * FROM assignments WHERE class_id=? ORDER BY COALESCE(due,9e15), id DESC", (class_id,)):
+            a["done"] = min(a["count"], self.solved_count(sid, a))
+            out.append(a)
+        return out
+
+    def assignments_overview(self, class_id):
+        students = [s["id"] for s in self.q("SELECT id FROM students WHERE class_id=?", (class_id,))]
+        out = []
+        for a in self.q("SELECT * FROM assignments WHERE class_id=? ORDER BY id DESC", (class_id,)):
+            a["finished"] = sum(1 for sid in students if self.solved_count(sid, a) >= a["count"])
+            a["students"] = len(students)
+            out.append(a)
+        return out
+
+    def class_mistakes(self, class_id, limit=8):
+        return self.q("SELECT wrong_id, COUNT(*) n, COUNT(DISTINCT student_id) kids FROM attempts WHERE wrong_id IS NOT NULL AND mode!='exam' "
+                      "AND student_id IN (SELECT id FROM students WHERE class_id=?) GROUP BY wrong_id ORDER BY n DESC LIMIT ?", (class_id, limit))
+
     # ---------- exams
     def exam_new(self, sid, items, minutes):
         now = time.time()
@@ -280,6 +355,23 @@ class DB:
     def open_exam(self, sid):
         r = self.one("SELECT id FROM exams WHERE student_id=? AND finished IS NULL ORDER BY id DESC LIMIT 1", (sid,))
         return r["id"] if r else None
+
+    # ---------- pilot statistics (no names: class-level aggregates only)
+    def usage_rows(self, days=30):
+        since = time.time() - days * 86400
+        rows = []
+        for c in self.q("SELECT id,name,code FROM classes ORDER BY name"):
+            n = self.one("SELECT COUNT(*) n FROM students WHERE class_id=?", (c["id"],))["n"]
+            a = self.one("SELECT COUNT(*) n, COALESCE(SUM(correct),0) ok, COALESCE(SUM(hints),0) h, COUNT(DISTINCT student_id) act, "
+                         "COALESCE(SUM(ms),0) ms FROM attempts WHERE ts>? AND mode!='exam' AND student_id IN "
+                         "(SELECT id FROM students WHERE class_id=?)", (since, c["id"]))
+            rows.append({"class": c["name"], "students": n, "active_students": a["act"], "attempts": a["n"],
+                         "correct_pct": round(100 * a["ok"] / a["n"]) if a["n"] else 0, "hints_used": a["h"],
+                         "minutes": round(a["ms"] / 60000)})
+        return rows
+
+    def reports(self, limit=200):
+        return self.q("SELECT ts,tpl,rating,note FROM ratings WHERE note!='' OR rating<0 ORDER BY ts DESC LIMIT ?", (limit,))
 
     # ---------- ratings
     def rate(self, sid, rating, tpl, note=""):

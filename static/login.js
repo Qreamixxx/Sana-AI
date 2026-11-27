@@ -17,6 +17,7 @@ export function renderLogin(app) {
         <div id="confirm" class="row hidden"></div>
         <button class="btn primary big" id="go">${t('start')}</button>
       </form>
+      <p class="small muted">🔒 ${t('consent')}</p>
       <p class="small"><a href="#/teacher">${t('iAmTeacher')}</a> · <a href="#/admin">${t('iAmAdmin')}</a></p>
     </section>`;
   $$('#seg button').forEach((b) => (b.onclick = () => app.setLang(b.dataset.l)));

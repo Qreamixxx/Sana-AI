@@ -11,16 +11,30 @@ def _kd(iss):
     return json.loads(iss["k_done"] or "{}")
 
 
-def _view(iss, k=0):
-    p = P.generate(iss["tpl"], iss["level"], iss["lang"], iss["seed"], k)
+def _gen(db, iss, k=0):
+    if P.is_custom(iss["tpl"]):
+        row = db.custom_get(P.custom_id(iss["tpl"]))
+        if not row:
+            raise KeyError("this problem was removed by the teacher")
+        return P.custom_problem(row, iss["lang"])
+    return P.generate(iss["tpl"], iss["level"], iss["lang"], iss["seed"], k)
+
+
+def _view(db, iss, k=0):
+    p = _gen(db, iss, k)
     return p, P.public(p)
 
 
-def new_problem(db, sid, lang, tpl=None, level=None, category=None):
+def new_problem(db, sid, lang, tpl=None, level=None, category=None, class_id=None):
     review = False
     seed = random.randrange(1, 2 ** 31)
     due = None if (tpl or category) else db.due_review(sid)
-    if tpl:
+    if tpl and P.is_custom(tpl):         # teacher-written: must belong to the student's class
+        row = db.custom_get(P.custom_id(tpl))
+        if not row or row["class_id"] != class_id:
+            raise ValueError("unknown problem")
+        level = 2
+    elif tpl:
         if tpl not in P.TEMPLATES:
             raise ValueError("unknown template")
         level = P.nearest_level(tpl, level or 2)
@@ -33,7 +47,7 @@ def new_problem(db, sid, lang, tpl=None, level=None, category=None):
         tpl, level = SK.pick_next(sk, db.recent_templates(sid), P.TEMPLATES)
     tok = sec.new_token()
     db.issue(tok, sid, tpl, level, seed, lang)
-    p, pub = _view({"tpl": tpl, "level": level, "seed": seed, "lang": lang})
+    p, pub = _view(db, {"tpl": tpl, "level": level, "seed": seed, "lang": lang})
     return {"token": tok, "problem": pub, "review": review, "k": 0, "n_items": p["n_items"]}
 
 
@@ -41,12 +55,14 @@ def get_item(db, sid, tok, k):
     iss = db.issued(tok, sid)
     if not iss:
         raise KeyError("unknown problem")
-    p, pub = _view(iss, int(k))
+    p, pub = _view(db, iss, int(k))
     return {"problem": pub, "k": int(k), "n_items": p["n_items"]}
 
 
 def _resolve(db, sid, iss, k, first_ok, hints):
     """Update skill + spaced-review once per item, when it's resolved."""
+    if P.is_custom(iss["tpl"]):          # teacher-written problems have no calibrated difficulty: log only
+        return
     cat = P.TEMPLATES[iss["tpl"]]["category"]
     th, n = db.skill(sid).get(cat, (0.0, 0))
     b = SK.difficulty(iss["level"])
@@ -69,7 +85,7 @@ def submit(db, sid, tok, raw, k=0, ms=0):
     k = int(k)
     if iss["mode"] == "exam":
         return exam_answer(db, sid, iss, k, raw, ms)
-    p = P.generate(iss["tpl"], iss["level"], iss["lang"], iss["seed"], k)
+    p = _gen(db, iss, k)
     kd = _kd(iss)
     st = kd.setdefault(str(k), {"tries": 0, "done": False, "first": False})
     if st["done"]:
@@ -104,7 +120,7 @@ def give_up(db, sid, tok, k=0):
     if not iss or iss["mode"] == "exam":
         raise KeyError("unknown problem")
     k = int(k)
-    p = P.generate(iss["tpl"], iss["level"], iss["lang"], iss["seed"], k)
+    p = _gen(db, iss, k)
     kd = _kd(iss)
     st = kd.setdefault(str(k), {"tries": 0, "done": False, "first": False})
     if not st["done"]:
@@ -120,7 +136,7 @@ def problem_context(db, sid, tok, k=0):
     iss = db.issued(tok, sid)
     if not iss:
         raise KeyError("unknown problem")
-    p = P.generate(iss["tpl"], iss["level"], iss["lang"], iss["seed"], int(k))
+    p = _gen(db, iss, int(k))
     st = _kd(iss).get(str(int(k)), {})
     return p, iss, st
 
@@ -161,7 +177,7 @@ def exam_view(db, sid, ex):
     items = []
     for i, it in enumerate(ex["items"]):
         iss = db.issued(it["token"], sid)
-        p = P.generate(it["tpl"], it["level"], iss["lang"], iss["seed"], it["k"])
+        p = _gen(db, iss, it["k"])
         items.append({"i": i, "token": it["token"], "k": it["k"], "answered": it["ans"] is not None,
                       "problem": P.public(p)})
     return {"exam_id": ex["id"], "ends": ex["ends"], "now": time.time(), "items": items}
@@ -173,7 +189,7 @@ def exam_answer(db, sid, iss, k, raw, ms):
         return {"valid": True, "closed": True}
     for it in ex["items"]:
         if it["token"] == iss["token"] and it["k"] == k:
-            p = P.generate(iss["tpl"], iss["level"], iss["lang"], iss["seed"], k)
+            p = _gen(db, iss, k)
             res = P.check(p, raw)
             if not res["valid"]:
                 return {"valid": False}
@@ -203,7 +219,7 @@ def exam_result(db, sid, ex):
     rows = []
     for it in ex["items"]:
         iss = db.issued(it["token"], sid)
-        p = P.generate(it["tpl"], it["level"], iss["lang"], iss["seed"], it["k"])
+        p = _gen(db, iss, it["k"])
         rows.append({"tpl": it["tpl"], "category": p["category"], "level": it["level"], "ok": bool(it["ans"] and it["ans"]["ok"]),
                      "answered": it["ans"] is not None, "answer": P.answer_text(p), "given": (it["ans"] or {}).get("raw"),
                      "question": p["question"]})

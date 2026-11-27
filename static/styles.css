@@ -284,3 +284,11 @@ a { color: var(--accent); }
   .narrow.center { margin-top: 1rem; }
   h1 { font-size: 1.6rem; }
 }
+
+/* pilot additions */
+.disclaimer{margin:.6rem 0 .2rem}
+.tutor-tools{gap:.4rem;flex-wrap:wrap}
+textarea{width:100%;font:inherit;border:1px solid var(--line,#d9dee7);border-radius:10px;padding:.5rem .7rem}
+body.proj{font-size:21px}
+body.proj .practice{grid-template-columns:1fr}
+body.proj .tutor .chat{max-height:40vh}

@@ -221,6 +221,51 @@ class ApiTests(unittest.TestCase):
         # student cannot see teacher data
         self.assertEqual(s.get("/api/teacher/overview")[0], 401)
 
+    def test_teacher_problems_and_assignments(self):
+        t = Client(self.port)
+        code = t.post("/api/teacher/create", {"name": "8A", "pin": "1234"})[1]["code"]
+        t2 = Client(self.port)
+        code2 = t2.post("/api/teacher/create", {"name": "8B", "pin": "5678"})[1]["code"]
+        self.assertEqual(t.post("/api/teacher/custom_save", {"title": "x", "question": "q", "answer": "abc"})[0], 400)
+        st, r = t.post("/api/teacher/custom_save", {"title": "Bazaar", "context": "Apples cost 250 tenge per kg.",
+                       "question": "How much do 3 kg cost?", "answer": "750", "unit": "tenge", "solution": "3 x 250 = 750", "hint": "Multiply."})
+        self.assertEqual(st, 200, r)
+        cid = r["id"]
+        st, r = t.post("/api/teacher/assign", {"tpl": f"custom:{cid}", "due_days": 3})
+        self.assertEqual(st, 200, r)
+        aid = r["id"]
+        st, r = t.post("/api/teacher/assign", {"tpl": "percent", "level": 2, "count": 2, "title": "Percent drill"})
+        aid2 = r["id"]
+        # other class cannot assign or edit it
+        self.assertEqual(t2.post("/api/teacher/assign", {"tpl": f"custom:{cid}"})[0], 404)
+        self.assertEqual(t2.post("/api/teacher/custom_delete", {"id": cid})[0], 404)
+        s = self.student("Pupil", code=code)
+        other = self.student("Stranger", code=code2)
+        self.assertEqual(other.post("/api/practice/next", {"assignment_id": aid})[0], 404)
+        self.assertEqual(s.post("/api/practice/next", {"tpl": f"custom:{cid}"})[0], 400)   # only through the assignment
+        st, prog = s.get("/api/progress")
+        self.assertEqual({a["title"] for a in prog["assignments"]}, {"Bazaar", "Percent drill"})
+        st, r = s.post("/api/practice/next", {"assignment_id": aid})
+        self.assertEqual(st, 200, r)
+        self.assertNotIn("750", json.dumps(r))
+        self.assertEqual(r["problem"]["title"], "Bazaar")
+        tok = r["token"]
+        self.assertEqual(s.post("/api/practice/submit", {"token": tok, "answer": "700"})[1]["correct"], False)
+        out = s.post("/api/practice/submit", {"token": tok, "answer": "750"})[1]
+        self.assertTrue(out["correct"] and out["done"])
+        done = {a["title"]: a["done"] for a in s.get("/api/progress")[1]["assignments"]}
+        self.assertEqual(done["Bazaar"], 1)
+        self.assertEqual(done["Percent drill"], 0)
+        ov = t.get("/api/teacher/overview?lang=kk")[1]
+        self.assertEqual(next(a for a in ov["assignments"] if a["id"] == aid)["finished"], 1)
+        self.assertTrue(ov["catalog"] and ov["custom"][0]["title"] == "Bazaar")
+        # editing keeps the id; deleting removes the assignment too
+        self.assertEqual(t.post("/api/teacher/custom_save", {"id": cid, "title": "Bazaar 2", "question": "How much do 4 kg cost?", "answer": "1000"})[0], 200)
+        self.assertEqual(t.post("/api/teacher/custom_delete", {"id": cid})[0], 200)
+        ids = [a["id"] for a in t.get("/api/teacher/overview")[1]["assignments"]]
+        self.assertNotIn(aid, ids)
+        self.assertEqual(t.post("/api/teacher/unassign", {"id": aid2})[0], 200)
+
     def test_admin_setup_config_and_book_access(self):
         a = Client(self.port)
         st, r = a.post("/api/admin/setup", {"password": "short"})
@@ -242,6 +287,23 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(s.get("/api/books/file?lib=default&name=../../x")[0], 404)
         self.assertEqual(s.req("POST", "/api/books/upload?lib=default&name=a.txt", b"x")[0], 401)
+        # status page, usage CSV, external backup copy
+        self.assertEqual(s.get("/api/admin/status")[0], 401)
+        st, stat = a.get("/api/admin/status")
+        self.assertEqual(st, 200)
+        self.assertTrue(stat["ai"]["ok"] and stat["ai"]["servers"])
+        self.assertIn("free_gb", stat["disk"])
+        st, raw = a.get("/api/admin/usage?days=7", raw=True)
+        self.assertEqual(st, 200)
+        self.assertIn(b"class,students", raw)
+        self.assertEqual(s.get("/api/admin/usage")[0], 401)
+        usb = Path(tempfile.mkdtemp())
+        self.assertEqual(a.post("/api/admin/backup_dir", {"path": str(usb / "nope")})[0], 400)
+        st, r = a.post("/api/admin/backup_dir", {"path": str(usb)})
+        self.assertEqual(st, 200, r)
+        self.assertTrue(list(usb.glob("sana-*.db")))
+        self.assertTrue(a.get("/api/admin/status")[1]["backup"]["external_last"])
+        shutil.rmtree(usb, ignore_errors=True)
         st, res = s.post("/api/books/search", {"query": "санның пайызы"})
         self.assertTrue(res["results"])
 

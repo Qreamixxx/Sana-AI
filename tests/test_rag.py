@@ -31,6 +31,17 @@ class RagTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_epub_is_indexed(self):
+        import zipfile
+        with zipfile.ZipFile(self.tmp / "books" / "alg7.epub", "w") as z:
+            z.writestr("META-INF/container.xml", '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>')
+            z.writestr("c.opf", '<package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="a" href="ch1.xhtml"/></manifest><spine><itemref idref="a"/></spine></package>')
+            z.writestr("ch1.xhtml", "<html><body><h1>Алгебра</h1><p>" + "Квадрат теңдеуінің дискриминанты формула бойынша табылады. " * 4 + "</p></body></html>")
+        self.lib.sync()
+        b = next(x for x in self.lib.summary() if x["file"] == "alg7.epub")
+        self.assertEqual(b["status"], "ready")
+        self.assertEqual(self.lib.search("квадрат теңдеуінің дискриминанты", 3)[0][1]["b"], "alg7.epub")
+
     def test_keyword_search_three_languages(self):
         self.lib.sync()
         self.assertEqual(sorted(b["file"] for b in self.lib.summary()), ["en.txt", "kk.txt", "ru.txt"])

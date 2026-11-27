@@ -39,3 +39,14 @@ __pycache__/
 *.db-wal
 *.db-shm
 certs/
+
+_to_delete/
+build-log.txt
+build/
+dist/
+*.spec
+exe-test-log.txt
+textbooks-download-log.txt
+textbooks-download-log2.txt
+ocr-check.txt
+fetch-open-log.txt

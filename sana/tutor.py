@@ -208,6 +208,33 @@ class Guard:
         return out, False
 
 
+EQ_RE = re.compile(r"(?<![\d.,/])(\d+(?:[.,]\d+)?)\s*([+\-−×*·÷/])\s*(\d+(?:[.,]\d+)?)\s*=\s*(−?-?\d+(?:[.,]\d+)?)(?!\s*[+\-−×*·÷/^]\s*\d)(?![.,]?\d)")
+
+
+def wrong_arithmetic(text):
+    """Return the 'a op b = c' statements in the text whose arithmetic is wrong (small models slip on this)."""
+    bad = []
+    for m in EQ_RE.finditer(text):
+        try:
+            a, b, c = (float(x.replace(",", ".").replace("−", "-").replace("--", "-")) for x in (m.group(1), m.group(3), m.group(4)))
+        except ValueError:
+            continue
+        op = m.group(2)
+        if op == "+":
+            r = a + b
+        elif op in "-−":
+            r = a - b
+        elif op in "×*·":
+            r = a * b
+        elif b != 0:
+            r = a / b
+        else:
+            continue
+        if abs(r - c) > max(0.011, abs(r) * 0.006):   # tolerate a rounded result
+            bad.append(m.group(0))
+    return bad
+
+
 def guarded_stream(deltas, p, lang):
     """Wrap an LLM delta iterator. Yields ('text', str) pieces, then ('done', full_text) or ('leak', fallback)."""
     g = Guard(p)
@@ -227,4 +254,8 @@ def guarded_stream(deltas, p, lang):
     if out:
         shown.append(out)
         yield ("text", out)
-    yield ("done", "".join(shown))
+    full = "".join(shown)
+    if wrong_arithmetic(full):   # a confidently wrong calculation would mislead the student: replace the reply
+        yield ("badmath", instant_hint(p) or FALLBACK[lang])
+        return
+    yield ("done", full)

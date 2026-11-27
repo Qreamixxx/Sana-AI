@@ -26,7 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 OCR_ENABLED = os.getenv("SANA_OCR", "1") != "0"
-SUPPORTED = {".pdf", ".txt", ".md"}
+SUPPORTED = {".pdf", ".txt", ".md", ".epub"}
 CHUNK_CHARS = 1000
 OVERLAP = 150
 EMBED_BATCH = 16
@@ -81,7 +81,8 @@ def split_chunks(text):
 
 def extract_pages(path, ocr=False, meta=None):
     """Yield (page_number, text). Runs the parser in a child process with a timeout."""
-    cmd = [sys.executable, "-I", str(WORKER), str(path)] + (["--ocr", "kaz+rus+eng"] if ocr else [])
+    base = [sys.executable, "--extract-worker"] if getattr(sys, "frozen", False) else [sys.executable, "-I", str(WORKER)]
+    cmd = base + [str(path)] + (["--ocr", "kaz+rus+eng"] if ocr else [])
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     timer = threading.Timer(EXTRACT_TIMEOUT, proc.kill)
     timer.start()

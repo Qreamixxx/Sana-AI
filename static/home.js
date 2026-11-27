@@ -24,6 +24,7 @@ export async function renderHome(app) {
       </div>
       ${used ? `<div class="level-badge" title="${esc(t('levelNote'))}"><span class="small muted">${t('estLevel')}</span><strong>${band(avg)}</strong><span class="small muted">${t('of6')}</span></div>` : ''}
     </section>
+    ${(prog.assignments || []).length ? `<h2 class="section-title">${t('assigned')}</h2><section class="card"><ul class="plain assign-list">${prog.assignments.map((a) => `<li class="row"><span class="grow"><b>${esc(a.title)}</b> <span class="muted small">${a.done}/${a.count}${a.due ? ' · ' + (a.due * 1000 < Date.now() && a.done < a.count ? `<span class="err-text">${t('overdue')}</span>` : t('dueIn', { d: new Date(a.due * 1000).toLocaleDateString() })) : ''}</span></span>${a.done >= a.count ? '✅' : `<button class="btn small-btn primary" data-as="${a.id}">${t('start2')}</button>`}</li>`).join('')}</ul></section>` : ''}
     <h2 class="section-title">${t('areas')}</h2>
     <section class="grid">${CATS.map((c) => {
       const sk = prog.skill[c] || { theta: 0, n: 0 }, k = cat(c);
@@ -36,6 +37,7 @@ export async function renderHome(app) {
     ${prog.misconceptions.length ? `<h2 class="section-title">${t('weakSpots')}</h2><section class="card"><ul class="plain">${prog.misconceptions.map((m) => `<li>${esc(m.text)} <span class="muted small">×${m.n}</span></li>`).join('')}</ul></section>` : ''}
     ${prog.exams.length ? `<h2 class="section-title">${t('pastExams')}</h2><section class="card"><ul class="plain">${prog.exams.map((e) => `<li>${new Date(e.finished * 1000).toLocaleDateString()} — ${t('resultLevel')}: <b>${band(e.theta)}</b>/6 · ${t('score')}: ${Math.round(e.score * 100)}%</li>`).join('')}</ul></section>` : ''}`;
   $$('[data-go]').forEach((b) => (b.onclick = () => { app.focus = null; location.hash = '#/' + b.dataset.go; }));
+  $$('[data-as]').forEach((b) => (b.onclick = () => { app.assignment = Number(b.dataset.as); app.focus = null; location.hash = '#/practice'; }));
   $$('[data-cat]').forEach((b) => (b.onclick = () => { app.focus = b.dataset.cat; location.hash = '#/practice'; }));
 }
 

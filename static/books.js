@@ -7,11 +7,11 @@ export async function renderBooks(app) {
   const lib = (title, L, which) => !L ? '' : `
     <section class="card">
       <h3>${title}${L.indexing ? ` <span class="tag">${t('indexing')}</span>` : ''}</h3>
-      ${L.books.length ? `<ul class="books">${L.books.map((b) => `<li><span class="book-icon">${b.file.endsWith('.pdf') ? '📕' : '📄'}</span>
+      ${L.books.length ? `<ul class="books">${L.books.map((b) => `<li><span class="book-icon">${/\.(pdf|epub)$/i.test(b.file) ? '📕' : '📄'}</span>
         <div class="grow"><a target="_blank" rel="noopener" href="/api/books/file?lib=${which}&name=${encodeURIComponent(b.file)}">${esc(b.title || b.file)}</a>
         <div class="small ${b.status === 'error' ? 'err-text' : 'muted'}">${b.status === 'ready' ? `${b.pages || ''} ${t('page')} ${b.vectors ? '· 🔎' : ''}` : esc(b.error || b.progress || b.status)}</div></div>
         ${L.can_manage ? `<button class="btn small-btn danger" data-del="${esc(b.file)}" data-lib="${which}">✕</button>` : ''}</li>`).join('')}</ul>` : `<p class="muted">${t('noBooks')}</p>`}
-      ${L.can_manage ? `<div class="manage"><label class="btn">${t('upload')}<input type="file" accept=".pdf,.txt,.md" data-up="${which}" hidden/></label></div>` : ''}
+      ${L.can_manage ? `<div class="manage"><label class="btn">${t('upload')}<input type="file" accept=".pdf,.epub,.txt,.md" data-up="${which}" hidden/></label></div>` : ''}
     </section>`;
   main().innerHTML = `
     <h1>${t('booksTitle')}</h1>

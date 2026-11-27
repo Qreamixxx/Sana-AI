@@ -257,7 +257,12 @@ class DB:
         tpl = self.q("SELECT tpl, COUNT(*) n, SUM(correct) ok FROM attempts WHERE student_id=? AND mode!='exam' GROUP BY tpl", (sid,))
         mis = self.q("SELECT wrong_id, COUNT(*) n FROM attempts WHERE student_id=? AND wrong_id IS NOT NULL GROUP BY wrong_id ORDER BY n DESC LIMIT 5", (sid,))
         days = self.q("SELECT DISTINCT date(ts,'unixepoch','localtime') d FROM attempts WHERE student_id=? ORDER BY d DESC LIMIT 60", (sid,))
-        return {"by_category": by_cat, "by_template": tpl, "misconceptions": mis, "days": [d["d"] for d in days]}
+        week = self.q("SELECT date(ts,'unixepoch','localtime') d, COUNT(*) n, SUM(correct) ok FROM attempts WHERE student_id=? AND mode!='exam' "
+                      "AND ts>=strftime('%s','now','-7 day') GROUP BY d", (sid,))
+        today = self.one("SELECT COUNT(*) n, COALESCE(SUM(correct),0) ok FROM attempts WHERE student_id=? AND mode!='exam' "
+                         "AND date(ts,'unixepoch','localtime')=date('now','localtime')", (sid,))
+        return {"by_category": by_cat, "by_template": tpl, "misconceptions": mis, "days": [d["d"] for d in days],
+                "week": week, "today": {"n": today["n"], "ok": today["ok"]}}
 
     def class_overview(self, cid):
         rows = self.q("""SELECT s.id, s.name, s.last_seen,

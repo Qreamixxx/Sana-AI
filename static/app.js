@@ -35,7 +35,7 @@ function nav() {
     teacher: [['teacher', '🎓'], ['books', '📚']], admin: [['admin', '⚙️'], ['books', '📚']] }[app.role] || [];
   const labels = { teacher: t('dashboard'), admin: t('admin') };
   $('#nav').innerHTML = items.map(([v, i]) => `<button data-view="${v}">${i}<span>${labels[v] || t(v)}</span></button>`).join('');
-  $$('#nav button').forEach((b) => (b.onclick = () => { app.focus = null; location.hash = '#/' + b.dataset.view; }));
+  $$('#nav button').forEach((b) => (b.onclick = () => { app.focus = null; app.pick = null; location.hash = '#/' + b.dataset.view; }));
   $('#brand').textContent = t('app');
   mark();
 }

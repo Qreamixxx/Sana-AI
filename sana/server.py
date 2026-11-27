@@ -63,6 +63,14 @@ class App:
         own = self.class_lib(c["code"])
         return [own] if c["own_only"] else [self.libs["default"], own]
 
+    def catalog(self, lang):
+        """Problem types with their localised titles (cached: titles never change)."""
+        cache = self.__dict__.setdefault("_catalog", {})
+        if lang not in cache:
+            cache[lang] = [{"tpl": k, "category": v["category"], "levels": list(v["levels"]),
+                            "title": P.generate(k, v["levels"][0], lang, 1)["title"]} for k, v in P.TEMPLATES.items()]
+        return cache[lang]
+
     def search_books(self, class_id, query, k=3):
         qvec = None
         if self.llm["embed_model"] and self.llm._embed.get("ok"):
@@ -513,6 +521,8 @@ def make_handler(app: App):
             prog = app.db.progress(st["id"])
             prog["skill"] = {c: {"theta": round(v[0], 2), "n": v[1]} for c, v in sk.items()}
             prog["due_reviews"] = app.db.review_count(st["id"])
+            lg = (q.get("lang") or [""])[0]
+            prog["topics"] = app.catalog(lg if lg in P.LANGS else st["lang"])
             prog["assignments"] = app.db.assignments_for_student(st["id"], st["class_id"]) if st["class_id"] else []
             prog["misconceptions"] = [{**m, "text": P.misconception_text(m["wrong_id"], st["lang"])} for m in prog["misconceptions"]]
             prog["exams"] = app.db.q("SELECT id,finished,theta,score FROM exams WHERE student_id=? AND finished IS NOT NULL ORDER BY finished DESC LIMIT 10", (st["id"],))
@@ -750,8 +760,7 @@ def make_handler(app: App):
                 r["skill"] = {k: round(v[0], 2) for k, v in r["skill"].items()}
                 r["misconceptions"] = [{**m, "text": P.misconception_text(m["wrong_id"], lg)} for m in r["misconceptions"]]
             mistakes = [{**m, "text": P.misconception_text(m["wrong_id"], lg)} for m in app.db.class_mistakes(c["id"])]
-            catalog = [{"tpl": k, "category": v["category"], "levels": list(v["levels"]),
-                        "title": P.generate(k, v["levels"][0], lg, 1)["title"]} for k, v in P.TEMPLATES.items()]
+            catalog = app.catalog(lg)
             self.send_json({"class": {"name": c["name"], "code": c["code"]}, "students": rows,
                             "ratings": app.db.rating_summary(), "mistakes": mistakes, "catalog": catalog,
                             "custom": app.db.custom_list(c["id"]), "assignments": app.db.assignments_overview(c["id"])})

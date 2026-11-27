@@ -221,6 +221,20 @@ class ApiTests(unittest.TestCase):
         # student cannot see teacher data
         self.assertEqual(s.get("/api/teacher/overview")[0], 401)
 
+    def test_home_stats_and_topic_picker(self):
+        s = self.student("Picker")
+        st, prog = s.get("/api/progress?lang=ru")
+        self.assertEqual(st, 200)
+        self.assertEqual(prog["today"], {"n": 0, "ok": 0})
+        self.assertGreaterEqual(len(prog["topics"]), 25)
+        t = next(x for x in prog["topics"] if x["tpl"] == "percent")
+        self.assertEqual(t["category"], "quantity")
+        self.assertRegex(t["title"], "[А-Яа-я]")                        # titles follow ?lang=
+        st, r = s.post("/api/practice/next", {"tpl": "percent", "level": 3})
+        self.assertEqual(st, 200)
+        self.assertEqual((r["problem"]["category"], r["problem"]["level"]), ("quantity", 3))
+        self.assertEqual(s.post("/api/practice/next", {"tpl": "no_such"})[0], 400)
+
     def test_ai_problem_maker_checks_answers(self):
         good = {"title": "Sale", "context": "A bike costs 12500 tenge. A 20% discount, then 300 tenge delivery.", "question": "What is the final price?",
                 "expr": "0.8*12500+300", "answer": 10300, "unit": "tenge", "hint": "Take the discount first.", "solution": "12500 x 0.8 = 10000; + 300", "category": "quantity"}

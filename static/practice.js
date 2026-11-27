@@ -33,6 +33,7 @@ export async function renderPractice(app) {
 async function next(app) {
   const body = { lang: getLang() };
   if (app.assignment) { body.assignment_id = app.assignment; app.assignment = null; }
+  else if (app.pick) { body.tpl = app.pick.tpl; body.level = app.pick.level; }
   else if (app.focus) { body.category = app.focus; }
   try {
     const r = await api('practice/next', body);

@@ -485,7 +485,8 @@ def make_handler(app: App):
             except Busy:
                 self.sse({"error": T.BUSY[lang], "busy": True})
             except LLMError as e:
-                self.sse({"error": str(e)})
+                log.warning("tutor: LLM unavailable: %s", e)
+                self.sse({"error": T.OFFLINE[lang], "offline": True})
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
 

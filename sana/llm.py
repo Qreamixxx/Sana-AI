@@ -20,6 +20,9 @@ class LLMError(Exception):
     pass
 
 
+NO_MODEL = "No model id set. Set LLM_MODEL (e.g. qwen2.5:7b for Ollama, qwen/qwen-2.5-7b-instruct for OpenRouter) or choose one in Admin > AI server."
+
+
 def normalize_url(url):
     url = (url or "").strip().rstrip("/")
     if not url:
@@ -161,20 +164,27 @@ class LLM:
         return [m for m in self.models(**kw) if not EMBED_NAME.search(m)]
 
     def default_model(self):
-        if self.cfg["model"]:
-            return self.cfg["model"]
-        if not self._model:
-            ms = self.chat_models()
-            self._model = ms[0] if ms else None
-        return self._model
+        """The model id must be set explicitly (LLM_MODEL / Admin): picking the first one from /models
+        would choose a random model on a cloud provider such as OpenRouter."""
+        if not self.cfg["model"]:
+            raise LLMError(NO_MODEL)
+        return self.cfg["model"]
+
+    def is_ollama(self):
+        return urlparse(self.cfg["llm_url"]).port == 11434
 
     def status(self):
         try:
-            return {"ok": True, "model": self.default_model(), "models": self.chat_models()}
+            ms = self.chat_models()
         except Exception as e:
             return {"ok": False, "error": self.explain(e)}
+        if not self.cfg["model"]:
+            return {"ok": False, "models": ms, "error": NO_MODEL}
+        return {"ok": True, "model": self.cfg["model"], "models": ms}
 
     def explain(self, e):
+        if isinstance(e, LLMError):
+            return str(e)
         if isinstance(e, urllib.error.HTTPError):
             return f"LLM error {e.code}: " + e.read()[:300].decode("utf-8", "replace")
         return f"Cannot reach the AI server at {self.cfg['llm_url']} ({e.__class__.__name__}). Check that the LLM device is on and listens on the network."
@@ -258,27 +268,42 @@ class LLM:
 
     def _stream(self, messages, max_tokens=None):
         model = self.default_model()
-        if not model:
-            raise LLMError(f"No model available at {self.cfg['llm_url']}. Is the LLM server running and a model downloaded?")
         budget = int(self.cfg["ctx_tokens"]) - int(max_tokens or self.cfg["max_tokens"]) - 64
         payload = {"model": model, "messages": fit_messages(messages, budget), "stream": True,
-                   "temperature": self.cfg["temperature"], "max_tokens": max_tokens or self.cfg["max_tokens"],
-                   "options": {"num_ctx": int(self.cfg["ctx_tokens"])}}
+                   "temperature": self.cfg["temperature"], "max_tokens": max_tokens or self.cfg["max_tokens"]}
+        if self.is_ollama():   # Ollama-only field; cloud APIs may reject unknown fields
+            payload["options"] = {"num_ctx": int(self.cfg["ctx_tokens"])}
         try:
             up = self.request("/chat/completions", payload)
         except Exception as e:
             raise LLMError(self.explain(e))
         with up:
-            for raw in up:
-                line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    return
-                try:
-                    delta = json.loads(data)["choices"][0].get("delta", {}).get("content")
-                except (ValueError, KeyError, IndexError):
-                    continue
-                if delta:
-                    yield delta
+            try:
+                yield from self._read_sse(up)
+            except LLMError:
+                raise
+            except Exception as e:   # connection dropped or timed out mid-stream
+                raise LLMError(self.explain(e))
+
+    @staticmethod
+    def _read_sse(up):
+        for raw in up:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                return
+            try:
+                o = json.loads(data)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and o.get("error"):   # OpenRouter reports errors inside the stream
+                err = o["error"]
+                raise LLMError("LLM error: " + str(err.get("message") if isinstance(err, dict) else err)[:300])
+            try:
+                delta = o["choices"][0].get("delta", {}).get("content")
+            except (KeyError, IndexError, TypeError, AttributeError):
+                continue
+            if delta:
+                yield delta

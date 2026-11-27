@@ -63,7 +63,7 @@ class ApiTests(unittest.TestCase):
         cls.llm_srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLLM)
         threading.Thread(target=cls.llm_srv.serve_forever, daemon=True).start()
         cls.app = App(cls.tmp / "data", cls.tmp / "books", "127.0.0.1", 0)
-        cls.app.llm.update(llm_url=f"http://127.0.0.1:{cls.llm_srv.server_port}", embed_model="")
+        cls.app.llm.update(llm_url=f"http://127.0.0.1:{cls.llm_srv.server_port}", model="fake-chat", embed_model="")
         cls.srv = serve(cls.app)
         cls.app.port = cls.srv.server_port
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
@@ -170,6 +170,21 @@ class ApiTests(unittest.TestCase):
         st, _ = c.post("/api/tutor", {"token": ex["items"][0]["token"]}, raw=True)
         self.assertEqual(st, 403)
         self.assertEqual(c.post("/api/practice/hint", {"token": ex["items"][0]["token"]})[0], 403)
+
+    def test_tutor_llm_down_gives_student_message(self):
+        import socket
+        c = self.student("Down")
+        r = c.post("/api/practice/next", {})[1]
+        old = self.app.llm["llm_url"]
+        with socket.socket() as sk:
+            sk.bind(("127.0.0.1", 0)); dead = sk.getsockname()[1]
+        self.app.llm.update(llm_url=f"http://127.0.0.1:{dead}")
+        try:
+            ev = self.tutor(c, r["token"], question="help", lang="ru")
+        finally:
+            self.app.llm.update(llm_url=old)
+        self.assertTrue(ev[-1].get("offline"))
+        self.assertEqual(ev[-1]["error"], __import__("sana.tutor", fromlist=["x"]).OFFLINE["ru"])
 
     # ---- teacher / admin / books
     def test_teacher_dashboard_and_isolation(self):

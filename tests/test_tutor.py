@@ -86,5 +86,44 @@ class CtxTests(unittest.TestCase):
                     pass
 
 
+
+class FakeResp:
+    def __init__(self, lines): self.lines = lines
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def __iter__(self): return iter(self.lines)
+
+
+class CloudTests(unittest.TestCase):
+    def capture(self, url, lines=(b'data: {"choices":[{"delta":{"content":"Hi"}}]}', b"data: [DONE]")):
+        m = L.LLM()
+        m.cfg.update(llm_url=L.normalize_url(url), model="m")
+        sent = {}
+        def req(path, payload=None, **kw):
+            sent.update(payload or {})
+            return FakeResp(list(lines))
+        m.request = req
+        return m, sent
+
+    def test_model_must_be_set(self):
+        m = L.LLM()
+        with self.assertRaises(L.LLMError):
+            list(m.stream([{"role": "user", "content": "x"}]))
+        self.assertFalse(m.status()["ok"])
+
+    def test_num_ctx_only_for_ollama(self):
+        m, sent = self.capture("http://127.0.0.1:11434")
+        self.assertEqual("".join(m.stream([{"role": "user", "content": "x"}])), "Hi")
+        self.assertIn("options", sent)
+        m, sent = self.capture("https://openrouter.ai/api/v1")
+        self.assertEqual("".join(m.stream([{"role": "user", "content": "x"}])), "Hi")
+        self.assertNotIn("options", sent)
+
+    def test_error_inside_stream(self):
+        m, _ = self.capture("https://openrouter.ai/api/v1", [b'data: {"error":{"message":"rate limited"}}'])
+        with self.assertRaises(L.LLMError):
+            list(m.stream([{"role": "user", "content": "x"}]))
+
+
 if __name__ == "__main__":
     unittest.main()

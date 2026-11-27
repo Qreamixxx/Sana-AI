@@ -12,6 +12,9 @@ FALLBACK = {
 BUSY = {"en": "The AI helper is busy right now. Please try again in a moment.",
         "ru": "ИИ-помощник сейчас занят. Попробуй ещё раз через минуту.",
         "kk": "ЖИ көмекшісі қазір бос емес. Бір минуттан кейін қайталап көр."}
+OFFLINE = {"en": "The AI helper is not available right now. Use the hint button or try again later.",
+           "ru": "ИИ-помощник сейчас недоступен. Воспользуйся кнопкой подсказки или попробуй позже.",
+           "kk": "ЖИ көмекшісі қазір қолжетімсіз. Кеңес батырмасын қолдан немесе кейінірек қайталап көр."}
 SAFETY = {
     "en": "I'm really sorry you're feeling this way. You matter. Please talk to a trusted adult — a parent, teacher or school counsellor — right now. In Kazakhstan you can call the free child helpline 111. I'm here for maths, but I'm glad you told someone.",
     "ru": "Мне очень жаль, что тебе так тяжело. Ты важен(на). Пожалуйста, поговори прямо сейчас с взрослым, которому доверяешь: родителем, учителем или школьным психологом. В Казахстане можно бесплатно позвонить на детскую линию доверия 111.",

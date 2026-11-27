@@ -27,3 +27,15 @@ Pods/
 .vscode/
 .DS_Store
 Thumbs.db
+data/
+config.json
+textbooks/*
+!textbooks/README.txt
+__pycache__/
+*.pyc
+*.part
+*.tmp
+*.db
+*.db-wal
+*.db-shm
+certs/

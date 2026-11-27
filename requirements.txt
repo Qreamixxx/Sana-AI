@@ -1,0 +1,6 @@
+# Required for reading PDF textbooks (fallback parser):
+pypdf>=4
+# Recommended: much faster vector search for big libraries (the app works without it)
+numpy>=1.24
+# Optional: better PDF text + OCR of scanned books (also install Tesseract with kaz/rus/eng language data)
+# pymupdf>=1.24

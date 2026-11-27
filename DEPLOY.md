@@ -22,7 +22,7 @@
    ```
    pip install -U huggingface_hub
    hf auth login
-   hf upload <user>/<space> . . --repo-type=space --exclude "README.md" --exclude ".git/*" --exclude "data/*" --exclude "_old_v1/*" --exclude "**/__pycache__/*"
+   hf upload <user>/<space> . . --repo-type=space --exclude "README.md" --exclude ".git/*" --exclude "data/*" --exclude "**/__pycache__/*"
    ```
 4. Дождаться статуса Running (вкладка Logs: в выводе есть строка `AI status: OK`).
 5. Открывать по прямому адресу `https://<user>-<space>.hf.space`. Страница Space на huggingface.co показывает приложение во фрейме, а приложение запрещает фреймы, поэтому там будет пусто.

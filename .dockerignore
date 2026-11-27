@@ -2,7 +2,6 @@
 .env
 .env.*
 data/
-_old_v1/
 __pycache__/
 *.pyc
 certs/

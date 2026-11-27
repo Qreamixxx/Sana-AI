@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { t, getLang } from './i18n.js';
+import { t, getLang, setLang } from './i18n.js';
 import { $, $$, main, esc } from './ui.js';
 import { renderLogin } from './login.js';
 import { renderHome, renderMe } from './home.js';
@@ -10,15 +10,25 @@ import { renderTeacher, renderTeacherLogin } from './teacher.js';
 import { renderAdmin, renderAdminLogin } from './admin.js';
 
 const app = {
-  me: null, role: null, focus: null, local: false, admin_set: false, cloud: false,
+  me: null, role: null, focus: null, local: false, admin_set: false,
   async refresh() {
     const s = await api('state');
-    this.local = s.local; this.admin_set = s.admin_set; this.cloud = !!s.cloud;
+    this.local = s.local; this.admin_set = s.admin_set;
     this.role = s.session?.role || null;
     this.me = s.session;
     nav();
   },
+  async setLang(l) {
+    setLang(l);
+    if (this.role === 'student') api('student/lang', { lang: l }).catch(() => {});
+    nav(); langBar(); route();
+  },
 };
+
+function langBar() {
+  $('#langsw').innerHTML = [['en', 'EN'], ['ru', 'РУ'], ['kk', 'ҚАЗ']].map(([k, l]) => `<button data-l="${k}" class="${k === getLang() ? 'on' : ''}" aria-pressed="${k === getLang()}">${l}</button>`).join('');
+  $$('#langsw button').forEach((b) => (b.onclick = () => app.setLang(b.dataset.l)));
+}
 
 function nav() {
   const items = { student: [['home', '🏠'], ['practice', '✏️'], ['exam', '📝'], ['books', '📚'], ['me', '👤']],
@@ -59,6 +69,7 @@ async function route() {
 
 window.addEventListener('hashchange', route);
 (async () => {
+  langBar();
   try { await app.refresh(); } catch { /* offline: show login */ }
   if (!location.hash || location.hash === '#/') location.hash = app.role === 'student' ? '#/home' : app.role ? '#/' + app.role : '#/';
   route();

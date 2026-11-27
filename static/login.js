@@ -1,10 +1,11 @@
 import { api, ApiError } from './api.js';
-import { t, LANGS, getLang, setLang } from './i18n.js';
-import { $, esc, main, goto } from './ui.js';
+import { t, LANGS, getLang } from './i18n.js';
+import { $, $$, esc, main, goto } from './ui.js';
 
 export function renderLogin(app) {
   main().innerHTML = `
     <section class="card narrow center">
+      <div class="seg" id="seg">${Object.entries(LANGS).map(([k, v]) => `<button type="button" data-l="${k}" class="${k === getLang() ? 'on' : ''}">${v}</button>`).join('')}</div>
       <div class="logo-big">∑</div>
       <h1>${t('app')}</h1>
       <p class="muted">${t('tagline')}</p>
@@ -15,11 +16,10 @@ export function renderLogin(app) {
         <p id="msg" class="small"></p>
         <div id="confirm" class="row hidden"></div>
         <button class="btn primary big" id="go">${t('start')}</button>
-        <label class="small">${t('language')}<select id="lang">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === getLang() ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       </form>
-      <p class="small"><a href="#/teacher">${t('iAmTeacher')}</a>${app.cloud ? '' : ` · <a href="#/admin">${t('iAmAdmin')}</a>`}</p>
+      <p class="small"><a href="#/teacher">${t('iAmTeacher')}</a> · <a href="#/admin">${t('iAmAdmin')}</a></p>
     </section>`;
-  $('#lang').onchange = (e) => { setLang(e.target.value); renderLogin(app); };
+  $$('#seg button').forEach((b) => (b.onclick = () => app.setLang(b.dataset.l)));
   const msg = (text, cls = '') => { $('#msg').className = 'small ' + cls; $('#msg').textContent = text; };
   const attempt = async (extra = {}) => {
     try {

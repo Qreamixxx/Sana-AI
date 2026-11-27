@@ -27,7 +27,7 @@ export async function renderHome(app) {
     <h2 class="section-title">${t('areas')}</h2>
     <section class="grid">${CATS.map((c) => {
       const sk = prog.skill[c] || { theta: 0, n: 0 }, k = cat(c);
-      return `<button class="card cat" data-cat="${c}">
+      return `<button class="card cat cat-${c}" data-cat="${c}">
         <div class="cat-head"><span class="cat-icon">${CAT_ICON[c]}</span>${sk.n ? `<span class="lvl">${band(sk.theta)}/6</span>` : ''}</div>
         <h3>${t(c)}</h3><p class="muted small">${t(c + 'B')}</p>
         <div class="bar"><i style="width:${sk.n ? pct(sk.theta) : 0}%"></i></div>

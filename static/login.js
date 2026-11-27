@@ -17,7 +17,7 @@ export function renderLogin(app) {
         <button class="btn primary big" id="go">${t('start')}</button>
         <label class="small">${t('language')}<select id="lang">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === getLang() ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       </form>
-      <p class="small"><a href="#/teacher">${t('iAmTeacher')}</a> · <a href="#/admin">${t('iAmAdmin')}</a></p>
+      <p class="small"><a href="#/teacher">${t('iAmTeacher')}</a>${app.cloud ? '' : ` · <a href="#/admin">${t('iAmAdmin')}</a>`}</p>
     </section>`;
   $('#lang').onchange = (e) => { setLang(e.target.value); renderLogin(app); };
   const msg = (text, cls = '') => { $('#msg').className = 'small ' + cls; $('#msg').textContent = text; };

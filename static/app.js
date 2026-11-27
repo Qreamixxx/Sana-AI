@@ -10,10 +10,10 @@ import { renderTeacher, renderTeacherLogin } from './teacher.js';
 import { renderAdmin, renderAdminLogin } from './admin.js';
 
 const app = {
-  me: null, role: null, focus: null, local: false, admin_set: false,
+  me: null, role: null, focus: null, local: false, admin_set: false, cloud: false,
   async refresh() {
     const s = await api('state');
-    this.local = s.local; this.admin_set = s.admin_set;
+    this.local = s.local; this.admin_set = s.admin_set; this.cloud = !!s.cloud;
     this.role = s.session?.role || null;
     this.me = s.session;
     nav();

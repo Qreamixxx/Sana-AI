@@ -43,3 +43,23 @@ docker run --rm -p 7860:7860 --env-file .env -e PORT=7860 sana
 ## Школа без интернета
 
 Docker не нужен: `ollama pull qwen2.5:7b`, затем `LLM_MODEL=qwen2.5:7b python server.py` (Windows: `start-windows.bat`, модель выбрать в Админ → AI server).
+
+## Private demo with Qwen on your MacBook (only checkers can open it)
+
+1. **Access code.** In the Space → Settings → *Variables and secrets* add a **Secret** `SANA_ACCESS_CODE` (8+ characters). Visitors first see a small page asking for the code; without it every page and API call is refused (the cookie lasts 7 days). Give the code only to the checkers.
+2. **Qwen on the MacBook.** The Space runs in the cloud, so it needs a URL reachable from the internet, not `192.168.x.x`. Expose your OpenAI-compatible server through a tunnel (e.g. Cloudflare Tunnel `cloudflared tunnel --url http://localhost:<port>`, or Tailscale Funnel) and keep the server's API key turned on.
+3. Add Secrets/Variables to the Space: `LLM_URL` (tunnel URL ending in `/v1`), `LLM_MODEL` (exact model id the server reports), `LLM_API_KEY` (Secret), `EMBED_MODEL` empty unless your server has an embedding model.
+4. Never paste the key into chat, issues or commits. The MacBook must stay awake and online while checkers test; the app shows a friendly "AI is not available" message otherwise.
+5. Locally you can test the same thing with `SANA_ACCESS_CODE=... python -m sana`.
+
+### Hosting on a Mac (free, no Hugging Face)
+
+```bash
+git clone https://github.com/hackathon-kz/orleu-hack-2026-273-peace-data.git && cd orleu-hack-2026-273-peace-data
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+export SANA_ACCESS_CODE='<your code>' LLM_URL='http://localhost:<port>/v1' LLM_MODEL='<model id>' LLM_API_KEY='<key>'
+python -m sana --host 127.0.0.1 --port 8080 --allow-host .trycloudflare.com
+# second terminal:
+brew install cloudflared && cloudflared tunnel --url http://localhost:8080   # prints the public https link
+```
+`--allow-host .trycloudflare.com` (leading dot = any subdomain) lets the tunnel's random name through the Host check.

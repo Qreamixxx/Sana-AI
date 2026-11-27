@@ -32,6 +32,7 @@ def main(argv=None):
     ap.add_argument("--https-cert"); ap.add_argument("--https-key")
     ap.add_argument("--allow-host", action="append", default=[], help="extra hostname the app may be opened by (e.g. sana.school.local)")
     ap.add_argument("--max-students", type=int, default=int(e("SANA_MAX_STUDENTS", "500")))
+    ap.add_argument("--access-code", default=e("SANA_ACCESS_CODE", ""), help="require this code before anyone can open the site (public demos)")
     ap.add_argument("--set-admin-password", action="store_true", help="prompt for the administrator password and exit")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args(argv)
@@ -45,7 +46,7 @@ def main(argv=None):
     setup_logging(data, a.verbose)
     https = bool(a.https_cert and a.https_key)
     cloud = bool(e("SPACE_HOST"))
-    app = App(data, a.textbooks, a.host, a.port, https, a.max_students, a.allow_host, cloud=cloud)
+    app = App(data, a.textbooks, a.host, a.port, https, a.max_students, a.allow_host, cloud=cloud, access_code=a.access_code)
     upd = {k: v for k, v in (("llm_url", a.llm_url), ("model", a.model), ("api_key", a.api_key), ("embed_model", a.embed_model)) if v is not None}
     if upd:
         app.llm.update(**upd)
@@ -66,6 +67,8 @@ def main(argv=None):
     print(f"  AI server:       {app.llm['llm_url']}  model: {app.llm['model'] or 'not set (LLM_MODEL)'}")
     st = app.llm.status()
     print(f"  AI status:       {'OK, using ' + repr(st['model']) if st['ok'] else 'not reachable yet - set it in the app: Admin > AI server'}")
+    if a.access_code:
+        print("  Access code:     ON (visitors must enter it first)" + ("  WARNING: use 8+ characters" if len(a.access_code) < 8 else ""))
     if cloud:
         print("  Admin:           disabled (cloud demo, SPACE_HOST is set); AI settings come from environment variables")
     elif not app.db.admin_exists():

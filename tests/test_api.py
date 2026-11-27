@@ -375,3 +375,52 @@ class CloudModeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AccessGateTests(unittest.TestCase):
+    """SANA_ACCESS_CODE set: nothing but the gate page works until the code is entered."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.app = App(cls.tmp / "data", cls.tmp / "books", "127.0.0.1", 0, access_code="open-sesame-1")
+        cls.srv = serve(cls.app)
+        cls.app.port = cls.srv.server_port
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.port = cls.srv.server_port
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_blocked_without_code(self):
+        c = Client(self.port)
+        st, body = c.get("/api/me", raw=True)
+        self.assertEqual(st, 401)
+        self.assertIn(b'"gate"', body)
+        st, page = c.get("/", raw=True)
+        self.assertEqual(st, 200)
+        self.assertIn(b"gate.js", page)                      # the gate page, not the app
+        st, page = c.get("/app.js", raw=True)
+        self.assertIn(b"gate.js", page)                      # app code is not served either
+        self.assertEqual(c.post("/api/student/join", {"name": "x"})[0], 401)
+        self.assertEqual(c.get("/api/health")[1], {"ok": True})   # nothing about the LLM leaks
+
+    def test_wrong_code_rejected_and_right_code_opens(self):
+        c = Client(self.port)
+        self.assertEqual(c.post("/api/access", {"code": "nope"})[0], 401)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        conn.request("POST", "/api/access", json.dumps({"code": "open-sesame-1"}), {"X-App": "1", "Content-Type": "application/json"})
+        r = conn.getresponse(); r.read()
+        self.assertEqual(r.status, 200)
+        sc = r.getheader("Set-Cookie")
+        conn.close()
+        self.assertIn("HttpOnly", sc)
+        self.assertNotIn("open-sesame-1", sc)
+        gate = sc.split(";")[0]
+        st, page = Client(self.port).req("GET", "/", headers={"Cookie": gate}, raw=True)
+        self.assertEqual(st, 200)
+        self.assertNotIn(b"gate.js", page)                   # real app now
+        self.assertEqual(Client(self.port).req("GET", "/api/health", headers={"Cookie": gate})[0], 200)
+        self.assertEqual(Client(self.port).req("GET", "/api/me", headers={"Cookie": "sana_gate=" + "0" * 64})[0], 401)

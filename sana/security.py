@@ -51,6 +51,8 @@ def host_ok(host_header: str, allowed: set[str], port: int) -> bool:
         return False
     if name == "localhost" or name.endswith(".local") or name in allowed:
         return True
+    if any(x.startswith(".") and name.endswith(x) for x in allowed):   # ".trycloudflare.com" allows every subdomain
+        return True
     parts = name.split(".")
     return len(parts) == 4 and all(p.isdigit() and int(p) < 256 for p in parts)
 

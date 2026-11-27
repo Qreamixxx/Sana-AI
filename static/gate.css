@@ -1,0 +1,3 @@
+body{display:grid;place-items:center;min-height:100vh;margin:0}
+.gate{width:min(92vw,380px);padding:1.5rem;text-align:center}
+.gate input{font-size:1.1rem;text-align:center}

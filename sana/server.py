@@ -1,5 +1,5 @@
 """HTTP server: static files + JSON API. Standard library only."""
-import csv, io, json, logging, logging.handlers, mimetypes, os, re, shutil, ssl, sys, threading, time
+import csv, hashlib, hmac, io, json, logging, logging.handlers, mimetypes, os, re, shutil, ssl, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -23,11 +23,14 @@ class App:
     """Shared state for all requests."""
 
     def __init__(self, data_dir, textbooks_dir, host="0.0.0.0", port=8000, https=False, max_students=500,
-                 allowed_hosts=(), llm_config=None, cloud=False):
+                 allowed_hosts=(), llm_config=None, cloud=False, access_code=""):
         self.data = Path(data_dir)
         # Public cloud demo (Hugging Face sets SPACE_HOST): no administration over the API, model settings come
         # only from environment variables. Otherwise an admin could point llm_url elsewhere and receive the API key.
         self.cloud = bool(cloud)
+        # Optional site-wide access code (for a public demo only certain people may open). Empty = open.
+        self.access_code = (access_code or "").strip()
+        self.gate_value = hmac.new(self.access_code.encode(), b"sana-gate-v1", hashlib.sha256).hexdigest() if self.access_code else ""
         self.data.mkdir(parents=True, exist_ok=True)
         self.host, self.port, self.https = host, port, https
         self.max_students = max_students
@@ -221,6 +224,30 @@ def make_handler(app: App):
         def sess(self):
             return app.db.session(self.token())
 
+        # ---------- access code gate
+        GATE_COOKIE = "sana_gate"
+        GATE_OPEN = {"/gate.js", "/gate.css", "/icon.svg", "/styles.css"}
+
+        def gate_ok(self):
+            if not app.access_code:
+                return True
+            m = re.search(rf"(?:^|;\s*){self.GATE_COOKIE}=([0-9a-f]+)", self.headers.get("Cookie") or "")
+            return bool(m) and hmac.compare_digest(m.group(1), app.gate_value)
+
+        def h_access(self, q):
+            """POST {code}: sets the gate cookie when the code is right."""
+            d = self.json_body()
+            fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.ip()
+            if not app.rate.allow(f"gate:{fwd}", 12, 60):
+                raise ApiError(429, "Too many attempts, wait a minute")
+            if not app.access_code or not hmac.compare_digest(str(d.get("code", "")).strip().encode(), app.access_code.encode()):
+                time.sleep(0.4)   # slow guessing down
+                raise ApiError(401, "Wrong access code", gate=True)
+            v = f"{self.GATE_COOKIE}={app.gate_value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
+            if app.https or (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+                v += "; Secure"
+            self.send_json({"ok": True}, headers={"Set-Cookie": v})
+
         def cookie_header(self, tok, clear=False):
             v = f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax"
             v += "; Max-Age=0" if clear else "; Max-Age=1209600"
@@ -271,6 +298,16 @@ def make_handler(app: App):
                     raise ApiError(421, "Unexpected Host header (see --allow-host)")
                 u = urlparse(self.path)
                 route = u.path
+                if app.access_code and not self.gate_ok():
+                    if route == "/api/access" and method == "POST":
+                        if self.headers.get("X-App") != "1":
+                            raise ApiError(403, "Missing X-App header")
+                        return self.h_access({})
+                    if route == "/api/health":
+                        return self.send_json({"ok": True})
+                    if route.startswith("/api/") or method != "GET":
+                        raise ApiError(401, "Access code required", gate=True)
+                    return self.static(route if route in self.GATE_OPEN else "/gate.html", gate=True)
                 if route.startswith("/api/"):
                     if method != "GET":
                         if self.headers.get("X-App") != "1":
@@ -297,7 +334,7 @@ def make_handler(app: App):
                     pass
 
         # ---------- static
-        def static(self, route):
+        def static(self, route, gate=False):
             if route == "/":
                 route = "/index.html"
             f = (STATIC / unquote(route).lstrip("/")).resolve()
@@ -311,7 +348,9 @@ def make_handler(app: App):
             self.send_response(200)
             self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", "no-store" if gate else "no-cache")
+            if gate:
+                self.send_header("X-Sana-Gate", "1")      # the service worker must not cache this page as the app
             self.end_headers()
             self.wfile.write(data)
 

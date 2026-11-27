@@ -12,6 +12,7 @@ export async function api(path, body, { raw = false } = {}) {
   if (raw) return res;
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
+  if (res.status === 401 && data?.gate) { location.reload(); throw new ApiError(401, data); }   // access code expired: show the gate
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }

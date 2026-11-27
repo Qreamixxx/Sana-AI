@@ -33,7 +33,8 @@ def phone_plans(level, L, R):
                 "answer": num(m, 0.01, u("min", L)),
                 "steps": [f"{a} + {f(b)}x = {f(c)} + {f(d)}x", f"{f(b)}x − {f(d)}x = {f(c)} − {a}", f"{f(b - d)}x = {f(c - a)}", f"x = {f(c - a)} ÷ {f(b - d)} = {m}"],
                 "wrong": [{"value": (c - a) / b, "id": "forgot_step"}, {"value": (c - a) / (b + d), "id": "wrong_operation"}]}
-    mins = m + R.choice([-1, 1]) * R.randint(3, 10) * 10
+    delta = R.randint(3, 10) * 10
+    mins = m - delta if m - delta >= 20 and R.random() < 0.5 else m + delta   # never zero or negative minutes
     A, B = a + b * mins, c + d * mins
     return {"title": tx(L, "Choosing a plan", "Выбор тарифа", "Тариф таңдау"), "context": ctx,
             "question": tx(L, f"{name} expects to talk {mins} minutes per month. How many tenge per month does {name} save by choosing the cheaper plan instead of the other one?",
@@ -119,7 +120,7 @@ def pattern(level, L, R):
              f"Дизайнер составляет фигуры из квадратных плиток. В фигуре 1 — {t(a)}, в фигуре 2 — {t(term(2))}, в фигуре 3 — {t(term(3))}, и закономерность продолжается.",
              f"Дизайнер шаршы плиткалардан фигуралар жасайды. 1-фигурада {t(a)}, 2-фигурада {t(term(2))}, 3-фигурада {t(term(3))}, заңдылық осылай жалғасады.")
     base = {"context": ctx, "visual": pattern_svg(a, b, L),
-            "data_text": tx(L, f"Figure 1: {a} tiles, Figure 2: {term(2)}, Figure 3: {term(3)}.", f"Фигура 1: {a} плиток, фигура 2: {term(2)}, фигура 3: {term(3)}.", f"1-фигура: {a}, 2-фигура: {term(2)}, 3-фигура: {term(3)}.")}
+            "data_text": tx(L, f"Figure 1: {a} tiles, Figure 2: {term(2)}, Figure 3: {term(3)}.", f"Фигура 1: {t(a)}, фигура 2: {t(term(2))}, фигура 3: {t(term(3))}.", f"1-фигура: {a}, 2-фигура: {term(2)}, 3-фигура: {term(3)}.")}
     step1 = tx(L, f"Each figure adds {b} tiles.", f"Каждая фигура добавляет {b} плитки.", f"Әр фигура {b} плитка қосады.")
     if level == 1:
         n = R.randint(8, 25)

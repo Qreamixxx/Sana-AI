@@ -20,7 +20,7 @@ class LLMError(Exception):
     pass
 
 
-NO_MODEL = "No model id set. Set LLM_MODEL (e.g. qwen2.5:7b for Ollama, qwen/qwen-2.5-7b-instruct for OpenRouter) or choose one in Admin > AI server."
+NO_MODEL = "No model id set. Set LLM_MODEL to the exact model id of your provider (e.g. qwen2.5:7b for Ollama) or choose one in Admin > AI server."
 
 
 def normalize_url(url):

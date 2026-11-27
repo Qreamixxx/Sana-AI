@@ -55,8 +55,8 @@ export async function renderTeacher(app) {
         </div>
         <div class="row"><select id="gg">${[7, 8, 9].map((g) => `<option value="${g}"${g === 8 ? ' selected' : ''}>${t('gradeL')} ${g}</option>`).join('')}</select>
         <select id="gl">${[1, 2, 3].map((l) => `<option value="${l}"${l === 2 ? ' selected' : ''}>${t('levelL')} ${l}</option>`).join('')}</select>
-        <label class="row small" style="font-weight:500">${t('countL')} <input id="gn" type="number" min="1" max="5" value="3" style="width:4.5rem"/></label>
-        <label class="row small" style="font-weight:500"><input type="checkbox" id="g2"/> ${t('genSecond')}</label>
+        <label class="row small" style="font-weight:500;flex-direction:row">${t('countL')} <input id="gn" type="number" min="1" max="5" value="3" style="width:4.5rem"/></label>
+        <label class="row small" style="font-weight:500;flex-direction:row"><input type="checkbox" id="g2" style="width:auto"/> ${t('genSecond')}</label>
         <button class="btn primary" id="gb">${t('genBtn')}</button></div>
         <div class="row">${d.catalog.slice(0, 8).map((c) => `<button type="button" class="tag" data-gtopic="${esc(c.title)}">${esc(c.title)}</button>`).join('')}</div></form>
       <p id="gm" class="small muted"></p><div id="gout" class="stack"></div>

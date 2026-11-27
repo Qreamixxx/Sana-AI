@@ -188,6 +188,8 @@ def check_problem(p, existing=(), lang=None):
         if any(re.search(rf"(?<![\d.,]){re.escape(x)}(?![\d])", hint) for x in shown if len(x) >= 2 and round(val, 6) not in text_nums):
             hint = ""                       # a hint that gives away the answer is worse than no hint
         cat = p.get("category") if p.get("category") in CATEGORIES else "quantity"
+        if re.search(r"%|percent|процент|пайыз", ctx + " " + q, re.I):
+            cat = "quantity"                # percentages belong to "quantity" in PISA; small models often file them under "change"
         return {"title": title, "context": ctx, "question": q, "answer": round(val, 4), "unit": clean("unit", 20)[:20],
                 "hint": hint, "solution": clean("solution", 800), "category": cat, "checked": True}
     except Exception:
